@@ -30,9 +30,36 @@
 - **Reflecting** — «previous attempt failed», «realized», «mistake»
 - **Planning** — «first / next / then», «I'll», «plan:»
 - **Reasoning** — «because», «therefore», «this means»
+- **Verification** — «checks pass», «tests failed», «verified», «validated», «all requirements met», «validation passed»
+- **Completion** — «has been created», «created successfully», «has been saved», «written successfully», «has been updated», «task complete», «done», «has been generated», «successfully created»
 - **Other / Empty** — ничего не сработало / пусто
 
-При равенстве score приоритет: Reflecting > Planning > Reasoning. Сохраняются `thought_type`, `matched` (сработавшие паттерны), `confidence` (доля совпадений лучшего типа), `first_sentence`.
+При равенстве score приоритет: Reflecting > Planning > Reasoning > Verification > Completion (рефлексия важнее для анализа поведения, но Verification важнее Completion). Сохраняются `thought_type`, `matched` (сработавшие паттерны), `confidence` (доля совпадений лучшего типа), `first_sentence`.
+
+#### 2.1. Границы блоков, Completion и Verification (фаза 3.1)
+
+**Склейка блоков без потери слов.** `_extract_text` собирает текст через `_join_parts`:
+блок после конца предложения (`.`, `!`, `?`, `:`, `;`, `…`, `)`, `]`, кавычки) → перевод
+строки (сохраняет списки и абзацы: `All checks pass:\n- ...`); блок внутри предложения →
+пробел. Это убирает артефакты «created» + «with» → «createdwith», «xlsx» + «created» →
+«xlsxcreated», которые получались при склейке соседних text-блоков без разделителя.
+
+**Зачем новые типы.** После фикса фазы 3 (берутся только текстовые блоки, без JSON-дампа)
+доля `Other` у opencode выросла с 0.1% до 66%: реальные тексты opencode — короткие отчёты
+о завершении («File restructured.xlsx created successfully.»), которые не ловились
+паттернами Reasoning/Planning. Прежние «Reasoning» были артефактом старого парсера
+(`json.dumps` ловил «because/first» в служебных полях JSON). Новые категории:
+
+| Тип | Примеры паттернов (regex, `\b`, английские + пара русских) |
+|---|---|
+| Verification | `\bchecks? (pass\|passed\|fail\|failed)\b`, `\btests? (pass\|passed\|fail\|failed)\b`, `\ball (checks\|tests) (pass\|passed\|fail\|failed)\b`, `\b(passed\|failed) (the )?(checks?\|tests?\|validation\|requirements)\b`, `\bvalidation (passed\|failed\|passes\|fails)\b`, `\bverif\w+\b`, `\bvalidat\w+\b`, `\ball requirements (are )?met\b`, `\brequirements (are )?met\b`, `\b(провер\w+\|валидац\w+)\b` |
+| Completion | `\bhas been (created\|saved\|written\|updated\|generated\|stored\|exported)\b`, `\b(created\|saved\|written\|updated\|generated\|exported) successfully\b`, `\bsuccessfully (created\|saved\|written\|updated\|generated\|exported)\b`, `\bfile (created\|saved\|written\|generated)\b`, `\bcreated (with\|the file\|as requested)\b`, `\bwritten to\b`, `\b(task\|work\|job)\s+(is\s+)?(completed\|complete\|done\|finished)\b`, `\b(completed\|finished\|done)\b`, `\b(создан\w*\|сохранён\w*\|завершен\w*\|выполнен\w*\|готово\|успешно)\b` |
+
+Примеры отнесения (по текущему `thoughts_with_taxonomy.csv`):
+- «File restructured.xlsx created successfully.» → **Completion**;
+- «The file `reference_check.xlsx` has been created successfully.» → **Completion**;
+- «All checks pass: - Source section: 40 words ...» → **Verification**;
+- «Now verifying the output against the contract:» (openclaw) → **Verification**.
 
 Дедупликация по `(chain_attempt_id, step_attempt_id, event_order)` с приоритетом `stream_kind`: native > tool_trace > bridge (разные потоки могут дублировать одну историю).
 
@@ -66,7 +93,7 @@ python taxonomy.py --mode both                # оба (по умолчанию)
 7. **Расхождение legacy и новой разметки.** `browser` в legacy с `goto` даёт `Retrieval`, в новой всегда `Grounding`. `message` в legacy даёт `Communication`, в новой `Grounding/with_users`. Решения не записаны и не обоснованы.
 8. **Классы не проверены на эталоне.** Маппинг инструментов в Act-ONOMY и CoALA выбран исследователем. Нет ни второго разметчика, ни проверки согласия.
 9. **Неизвестные инструменты уходят в `Other`.** Полного списка покрытия по данным не снято, поэтому охват не измерен.
-10. **Эвристика уверенности мыслей условна.** `confidence` считается как доля совпадений, а `Other` получает фиксированные 0.3. Это не вероятность и не сравнимо с LLM.
+10. **Эвристика уверенности мыслей условна.** `confidence` считается как доля совпадений лучшего типа, а `Other` (и `Empty`) получает фиксированные `0.0` (фаза 3; было 0.3). Это не вероятность и не сравнимо с LLM.
 11. **`is_canary` заявлен в описании, но не фильтруется.** Канареечные задания попадают в выборку.
 
 ### Технические

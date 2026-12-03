@@ -453,7 +453,11 @@ def get_coala(actonomy, subaction):
 
 
 # Regex-паттерны для rule-based классификации мыслей.
-# При равенстве score приоритет: Reflecting > Planning > Reasoning.
+# При равенстве score приоритет: Reflecting > Planning > Reasoning >
+# Verification > Completion (рефлексия важнее для анализа поведения,
+# но Verification важнее Completion).
+# Паттерны английские (границы слов \b); для Verification/Completion
+# добавлена пара русских на случай русскоязычных ответов модели.
 THOUGHT_PATTERNS = {
     "Reflecting": [
         r"\b(previous|last|earlier)\s+(attempt|try|step|action)\b",
@@ -478,13 +482,37 @@ THOUGHT_PATTERNS = {
         r"\b(reason|logic|infer|conclude|deduce)\b",
         r"\b(given that|assuming|considering|since)\b",
     ],
+    "Verification": [
+        r"\bchecks? (pass|passed|fail|failed)\b",
+        r"\btests? (pass|passed|fail|failed)\b",
+        r"\ball (checks|tests) (pass|passed|fail|failed)\b",
+        r"\b(passed|failed) (the )?(checks?|tests?|validation|requirements)\b",
+        r"\bvalidation (passed|failed|passes|fails)\b",
+        r"\bverif\w+\b",
+        r"\bvalidat\w+\b",
+        r"\ball requirements (are )?met\b",
+        r"\brequirements (are )?met\b",
+        r"\b(провер\w+|валидац\w+)\b",
+    ],
+    "Completion": [
+        r"\bhas been (created|saved|written|updated|generated|stored|exported)\b",
+        r"\b(created|saved|written|updated|generated|exported) successfully\b",
+        r"\bsuccessfully (created|saved|written|updated|generated|exported)\b",
+        r"\bfile (created|saved|written|generated)\b",
+        r"\bcreated (with|the file|as requested)\b",
+        r"\bwritten to\b",
+        r"\b(task|work|job)\s+(is\s+)?(completed|complete|done|finished)\b",
+        r"\b(completed|finished|done)\b",
+        r"\b(создан\w*|сохранён\w*|завершен\w*|выполнен\w*|готово|успешно)\b",
+    ],
     "Other": [],
 }
 
 
 def classify_thought(text):
     """
-    Rule-based классификация мысли: Reasoning / Reflecting / Planning / Other.
+    Rule-based классификация мысли: Reasoning / Reflecting / Planning /
+    Verification / Completion / Other.
     Возвращает dict с thought_type, matched (сработавшие паттерны),
     confidence (доля совпадений лучшего типа) и first_sentence (~200 символов).
     Ограничения: не учитывает отрицания и контекст — baseline для сравнения с LLM.
@@ -508,7 +536,8 @@ def classify_thought(text):
                 scores[ttype] += 1
                 matched.append((ttype, p))
 
-    priority = {"Reflecting": 3, "Planning": 2, "Reasoning": 1, "Other": 0}
+    priority = {"Reflecting": 5, "Planning": 4, "Reasoning": 3,
+                "Verification": 2, "Completion": 1, "Other": 0}
 
     if all(v == 0 for v in scores.values()):
         # Other = ни один паттерн не сработал → положительной уверенности нет.
@@ -536,6 +565,47 @@ _NON_TEXT_BLOCK_TYPES = {
     "tool_use", "tool_call", "toolcall", "function_call", "function", "tool_result",
 }
 
+# Границы предложений/списков: после них блоки склеиваются переводом строки,
+# внутри предложения — пробелом (см. _join_parts).
+_SENTENCE_END_RE = re.compile(r"[.!?:;…)\]`\"']$")
+
+# Блок-элемент списка («- ...», «* ...», «1. ...») — начинается с новой строки.
+_LIST_ITEM_RE = re.compile(r"^\s*([-*•]|\d+[.)])\s")
+
+
+def _join_parts(parts):
+    """
+    Склеивает текстовые блоки одного content в единый текст БЕЗ склейки слов.
+
+    opencode (и частично openclaw) отдаёт мысль несколькими соседними
+    text-блоками, которые продолжают одно предложение. Если соединять их
+    без разделителя или переводом строки, получаются артефакты вида
+    «created» + «with» → «createdwith», «xlsx» + «created» → «xlsxcreated»
+    (искажают regex и первую фразу). Поэтому:
+
+    - блок после конца предложения (`. ! ? : ; … ) ] ` " '`) → перевод строки
+      (сохраняет структуру списков/абзацев: «All checks pass:\n- ...»);
+    - блок-элемент списка («- ...», «* ...», «1. ...») → с новой строки;
+    - блок внутри предложения → пробел: «... has been created with the merged data.»;
+    - пустой блок → разделитель абзаца (одиночный перевод строки).
+
+    Для одиночного блока результат совпадает с прежним поведением.
+    """
+    out = ""
+    for raw in parts:
+        part = raw.strip()
+        if not part:
+            if out and not out.endswith("\n"):
+                out += "\n"
+            continue
+        if not out:
+            out = part
+        elif out.endswith("\n") or _SENTENCE_END_RE.search(out) or _LIST_ITEM_RE.match(part):
+            out += "\n" + part
+        else:
+            out += " " + part
+    return out
+
 
 def _extract_text(content):
     """
@@ -546,7 +616,8 @@ def _extract_text(content):
     строка / {"text": ...}). tool_use-блоки и прочий не-текстовый content
     игнорируются и дают "" (→ Empty), а не обрезанный JSON-дамп, который уходил в Other.
     Строка, похожая на сериализованный JSON (начинается с { или [), разбирается как
-    блоки, если это валидный JSON; иначе возвращается как обычный текст.
+    блоки, если это валидный JSON; иначе возвращается как обычный текст. Несколько
+    текстовых блоков склеиваются через _join_parts (без склейки слов).
     """
     if content is None:
         return ""
@@ -577,8 +648,47 @@ def _extract_text(content):
             t = _extract_text(b)
             if t:
                 parts.append(t)
-        return "\n".join(parts)
+        return _join_parts(parts)
     return ""
+
+
+# Служебные «мысли»: маркеры/битые токены, а НЕ текст модели (→ "" → Empty, не Other).
+# Тексты-отказы модели («I cannot help», «don't have access») сюда НЕ входят —
+# это реальные мысли вне таксономии, они остаются Other.
+_MEDIA_TOKEN_RE = re.compile(r"MEDIA:\S+")
+_BROKEN_TOKEN_RE = re.compile(r"<unk>|<\|[^|>]*\|>")
+_SERVICE_FILLER_RE = re.compile(r"[\s,.;:!?_\-]+")
+
+
+def _strip_service_text(text):
+    """
+    Отбрасывает служебные «мысли» в "" (→ Empty, не Other):
+    - одиночный маркер NO_REPLY (служебный токен openclaw);
+    - строку только из вложений MEDIA:<файл> (без содержательной части);
+    - строку только из битых токенов <unk> / <|...|> (без содержательной части).
+    «Содержательная часть» остаётся неприкосновенной: если кроме служебного токена
+    есть обычный текст, функция возвращает исходный text без изменений.
+    Не-string и пустая строка возвращаются как есть.
+    """
+    if not isinstance(text, str):
+        return text
+    s = text.strip()
+    if not s:
+        return text
+
+    # 1. Одиночный маркер NO_REPLY (в т.ч. "NO_REPLY\n").
+    if s == "NO_REPLY":
+        return ""
+
+    # 2. Только вложения MEDIA:<файл> — не рассуждение.
+    if "MEDIA:" in s and not _MEDIA_TOKEN_RE.sub("", s).strip():
+        return ""
+
+    # 3. Только битые токены <unk> / <|...|> (между ними допустимы пробелы/пунктуация).
+    if ("<unk>" in s or "<|" in s) and not _SERVICE_FILLER_RE.sub("", _BROKEN_TOKEN_RE.sub("", s)):
+        return ""
+
+    return text
 
 
 def run_actions_pipeline():
@@ -751,6 +861,8 @@ def run_thoughts_pipeline():
 
     print("Извлечение текста из content...")
     df["text"] = df["content"].apply(_extract_text)
+    # Служебные токены (NO_REPLY / MEDIA:<файл> / <unk> / <|...|>) → "" (→ Empty, не Other).
+    df["text"] = df["text"].apply(_strip_service_text)
     df = df[df["text"].str.len() > 5].copy()
     print(f"После отсечения пустых: {len(df)}")
 
