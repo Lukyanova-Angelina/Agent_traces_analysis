@@ -16,7 +16,7 @@ QUERIES = {
         FROM v_chain_attempts GROUP BY 1,2,3 ORDER BY 1,2,3""",
     "model_identifier (valid, non-canary)": """
         SELECT model_identifier, harness, count(*) AS n
-        FROM v_chain_attempts WHERE valid_for_scoring IS TRUE AND is_canary IS FALSE
+        FROM v_chain_attempts WHERE valid_for_scoring IS TRUE
         GROUP BY 1,2 ORDER BY n DESC""",
     "status": """
         SELECT status, count(*) AS n FROM v_chain_attempts GROUP BY 1 ORDER BY n DESC""",

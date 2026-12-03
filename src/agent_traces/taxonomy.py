@@ -273,6 +273,38 @@ SUBACTION_TO_coala = {
 }
 
 
+# Regex с границами слов для команд чтения через shell (ls/cat/... → Retrieval).
+# \b не даёт ловить "concat ", "tools ", "refind " и т.п.
+_SHELL_READ_RE = re.compile(r"\b(ls|cat|head|tail|grep|find|pwd|sed|awk|wc|tree)\b")
+
+# Ключи аргументов, под которыми разные модели/харнесы кладут командную строку.
+_COMMAND_KEYS = ("command", "cmd", "script")
+
+
+def get_command(arguments):
+    """
+    Достаёт командную строку из аргументов действия (fallback по ключам).
+
+    Разные модели/харнесы кладут команду в разные поля: `command` (openai-style),
+    `cmd`, `script`. Значение может быть строкой или argv-списком. Возвращает
+    строку (для списка — через пробел) либо "".
+    """
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments)
+        except Exception:
+            return ""
+    if not isinstance(arguments, dict):
+        return ""
+    for k in _COMMAND_KEYS:
+        v = arguments.get(k)
+        if isinstance(v, str) and v:
+            return v
+        if isinstance(v, list) and v:
+            return " ".join(str(x) for x in v)
+    return ""
+
+
 def refine_by_arguments(action, arguments):
     """
     Уточняет actonomy (одна строка) для «обманчивых» инструментов по arguments.
@@ -291,17 +323,17 @@ def refine_by_arguments(action, arguments):
         return None
 
     if action in {"bash", "exec", "terminal", "run_command", "run_script", "process"}:
-        cmd = str(arguments.get("command", "")).lower()
+        cmd = get_command(arguments).lower()
         # Установка пакетов меняет среду → Grounding
         if any(x in cmd for x in ["pip install", "apt-get", "apt install", "npm install"]):
             return "Grounding"
-        # Чтение файлов через shell → Retrieval
-        if any(x in cmd for x in ["ls ", "cat ", "head ", "tail ", "grep ", "find "]):
+        # Чтение файлов через shell → Retrieval (границы слов: не ловить concat/tools/refind)
+        if _SHELL_READ_RE.search(cmd):
             return "Retrieval"
         return "Executing"
 
     if action == "office_officecli":
-        cmd = str(arguments.get("command", "")).lower()
+        cmd = get_command(arguments).lower()
         if any(x in cmd for x in ["query", "get", "view", "read"]):
             return "Retrieval"
         return "Grounding"
@@ -314,7 +346,7 @@ def refine_by_arguments(action, arguments):
 
     if action == "read":
         # "command" в аргументах = shell-вызов, а не чтение файла
-        if "command" in arguments:
+        if any(k in arguments for k in _COMMAND_KEYS):
             return "Executing"
         return "Retrieval"
 
@@ -340,10 +372,10 @@ def refine_v2_by_arguments(action, arguments):
         return None
 
     if action in {"bash", "exec", "terminal", "run_command", "run_script", "process"}:
-        cmd = str(arguments.get("command", "")).lower()
+        cmd = get_command(arguments).lower()
         if any(x in cmd for x in ["pip install", "apt-get", "apt install", "npm install"]):
             return ("Grounding", "with_digital_environments")
-        if any(x in cmd for x in ["ls ", "cat ", "head ", "tail ", "grep ", "find "]):
+        if _SHELL_READ_RE.search(cmd):
             return ("Retrieval", "from_local_corpus")
         # Признаки отладки/тестов — отдельный sub-action
         if any(x in cmd for x in ["pytest", "npm test", "make test",
@@ -352,7 +384,7 @@ def refine_v2_by_arguments(action, arguments):
         return ("Executing", "executing_plan")
 
     if action == "office_officecli":
-        cmd = str(arguments.get("command", "")).lower()
+        cmd = get_command(arguments).lower()
         if any(x in cmd for x in ["query", "get", "view", "read"]):
             return ("Retrieval", "from_local_corpus")
         return ("Grounding", "with_digital_environments")
@@ -365,7 +397,7 @@ def refine_v2_by_arguments(action, arguments):
         return ("Executing", "executing_plan")
 
     if action == "read":
-        if "command" in arguments:
+        if any(k in arguments for k in _COMMAND_KEYS):
             return ("Executing", "executing_plan")
         return ("Retrieval", "from_local_corpus")
 
@@ -479,8 +511,10 @@ def classify_thought(text):
     priority = {"Reflecting": 3, "Planning": 2, "Reasoning": 1, "Other": 0}
 
     if all(v == 0 for v in scores.values()):
+        # Other = ни один паттерн не сработал → положительной уверенности нет.
+        # 0.0 согласовано с Empty и не выдаёт вымышленные 0.3 («уверены на 0.3»).
         thought_type = "Other"
-        confidence = 0.3
+        confidence = 0.0
     else:
         best = max(scores.items(), key=lambda kv: (kv[1], priority[kv[0]]))
         thought_type = best[0]
@@ -497,39 +531,54 @@ def classify_thought(text):
     }
 
 
+# Типы не-текстовых блоков content: это вызовы/результаты инструментов, а не мысли.
+_NON_TEXT_BLOCK_TYPES = {
+    "tool_use", "tool_call", "toolcall", "function_call", "function", "tool_result",
+}
+
+
 def _extract_text(content):
     """
-    Извлекает текст из jsonb-поля content (v_agent_trace_full.content).
-    content — читаемая проекция события: str, dict {"text": ...} / {"parts": [...]}
-    / {"content": [...]}, либо список блоков ({"type": "text", ...}, tool_use и т.п.).
-    При нераспознанной структуре — обрезанный json.dumps.
+    Извлекает из jsonb-поля content (v_agent_trace_full.content) ТОЛЬКО текст.
+
+    content — читаемая проекция события: str, dict {...} или список блоков.
+    Учитываются только текстовые блоки ({"type": "text", "text": ...} / обычная
+    строка / {"text": ...}). tool_use-блоки и прочий не-текстовый content
+    игнорируются и дают "" (→ Empty), а не обрезанный JSON-дамп, который уходил в Other.
+    Строка, похожая на сериализованный JSON (начинается с { или [), разбирается как
+    блоки, если это валидный JSON; иначе возвращается как обычный текст.
     """
     if content is None:
         return ""
     if isinstance(content, str):
+        s = content.strip()
+        if s[:1] in ("{", "["):
+            try:
+                parsed = json.loads(s)
+            except Exception:
+                # не JSON (напр. "[step 1] ...") — оставляем как текст
+                return content
+            return _extract_text(parsed)
         return content
     if isinstance(content, dict):
+        btype = str(content.get("type", "")).lower()
+        if btype in _NON_TEXT_BLOCK_TYPES:
+            return ""
         if isinstance(content.get("text"), str):
             return content["text"]
         if isinstance(content.get("parts"), list):
             return _extract_text(content["parts"])
         if isinstance(content.get("content"), (str, list, dict)):
             return _extract_text(content["content"])
-        return json.dumps(content, ensure_ascii=False)[:2000]
+        return ""  # текстовых блоков нет → Empty, не Other
     if isinstance(content, list):
         parts = []
         for b in content:
-            if isinstance(b, dict):
-                if b.get("type") == "text" and "text" in b:
-                    parts.append(b["text"])
-                elif "text" in b:
-                    parts.append(str(b["text"]))
-                else:
-                    parts.append(json.dumps(b, ensure_ascii=False)[:300])
-            else:
-                parts.append(str(b))
+            t = _extract_text(b)
+            if t:
+                parts.append(t)
         return "\n".join(parts)
-    return str(content)
+    return ""
 
 
 def run_actions_pipeline():
@@ -541,14 +590,17 @@ def run_actions_pipeline():
     engine = create_engine(DB_URL)
 
     print("Загрузка v_agent_trace_actions...")
+    # valid_for_scoring есть только во v_chain_attempts → фильтруем JOIN'ом (1:1 по попытке).
     # event_order — внутренний номер события в trace_stream_id (не глобальный порядок);
-    # ORDER BY по нему без trace_stream_id не даёт строгого общего порядка.
+    # поэтому trace_stream_id идёт в ORDER BY перед event_order.
     sql = """
-        SELECT chain_attempt_id, step_attempt_id, step_index,
-               event_order, action, arguments, action_status,
-               harness, model_identifier
-        FROM v_agent_trace_actions
-        ORDER BY chain_attempt_id, step_attempt_id, event_order
+        SELECT a.chain_attempt_id, a.step_attempt_id, a.step_index,
+               a.event_order, a.action, a.arguments, a.action_status,
+               a.harness, a.model_identifier
+        FROM v_agent_trace_actions a
+        JOIN v_chain_attempts c ON c.chain_attempt_id = a.chain_attempt_id
+        WHERE c.valid_for_scoring IS TRUE
+        ORDER BY a.chain_attempt_id, a.trace_stream_id, a.step_attempt_id, a.event_order
     """
     df = pd.read_sql(text(sql), engine)
     print(f"Загружено строк: {len(df)}")
@@ -651,31 +703,33 @@ def run_thoughts_pipeline():
 
     Дедупликация по (chain_attempt_id, step_attempt_id, event_order, role) с
     приоритетом stream_kind native > tool_trace > bridge: разные потоки могут
-    дублировать одну историю. is_canary исключает smoke-задания целиком.
+    дублировать одну историю. is_canary НЕ фильтруем (равномерно по харнесам, идёт
+    ковариатой); берутся только попытки с valid_for_scoring IS TRUE.
     """
     engine = create_engine(DB_URL)
 
     print("Загрузка v_agent_trace_full (role='assistant')...")
-    # is_canary (dataset_chains) — канареечный smoke-таск; исключаем целиком.
-    # content IS NOT NULL — jsonb-проекция; пустой объект {} пройдёт фильтр и
-    # отсеется позже по длине извлечённого текста.
+    # valid_for_scoring есть только во v_chain_attempts → фильтруем JOIN'ом (1:1 по попытке).
+    # content IS NOT NULL — jsonb-проекция; tool_use-only/{} отсеятся в _extract_text.
     sql = """
         SELECT
-          chain_attempt_id::text AS chain_attempt_id,
-          step_attempt_id::text AS step_attempt_id,
-          step_index,
-          event_order,
-          trace_stream_id::text AS trace_stream_id,
-          stream_kind,
-          harness,
-          model_identifier,
-          role,
-          content,
-          native_agent_session_key
-        FROM v_agent_trace_full
-        WHERE role = 'assistant'
-          AND content IS NOT NULL
-        ORDER BY chain_attempt_id, step_index, trace_stream_id, event_order
+          f.chain_attempt_id::text AS chain_attempt_id,
+          f.step_attempt_id::text AS step_attempt_id,
+          f.step_index,
+          f.event_order,
+          f.trace_stream_id::text AS trace_stream_id,
+          f.stream_kind,
+          f.harness,
+          f.model_identifier,
+          f.role,
+          f.content,
+          f.native_agent_session_key
+        FROM v_agent_trace_full f
+        JOIN v_chain_attempts c ON c.chain_attempt_id = f.chain_attempt_id
+        WHERE f.role = 'assistant'
+          AND f.content IS NOT NULL
+          AND c.valid_for_scoring IS TRUE
+        ORDER BY f.chain_attempt_id, f.step_index, f.trace_stream_id, f.event_order
     """
     df = pd.read_sql(text(sql), engine)
     print(f"Загружено строк с role='assistant': {len(df)}")

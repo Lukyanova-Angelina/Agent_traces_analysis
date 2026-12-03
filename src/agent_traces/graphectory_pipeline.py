@@ -20,6 +20,7 @@ import argparse
 import csv
 import json
 import os
+import re
 import sys
 import time
 from collections import Counter, defaultdict
@@ -83,7 +84,7 @@ CHAIN_SQL = """
       expected_step_count, completed_step_count,
       end_to_end_seconds, input_tokens, output_tokens, total_tokens
     FROM v_chain_attempts
-    WHERE is_canary = :include_canary
+    WHERE valid_for_scoring IS TRUE
       AND model_identifier IS NOT NULL
       AND harness IS NOT NULL
     ORDER BY chain_attempt_id
@@ -145,6 +146,17 @@ def parse_args(s):
         return {}
 
 
+def _get_command(a):
+    """Команда из аргументов: command / cmd / script (строка или argv-список)."""
+    if not isinstance(a, dict):
+        return None
+    for k in ("command", "cmd", "script"):
+        v = a.get(k)
+        if isinstance(v, (str, list)) and v:
+            return v
+    return None
+
+
 def _canon_path(p):
     """Убрать /workspace/ и /workspaces/.../workspace/ — оставить относительный путь."""
     if not isinstance(p, str):
@@ -167,8 +179,8 @@ def extract_object(a):
         if isinstance(v, str) and v:
             return f"file:{_canon_path(v)}"
 
-    # 2) command — строка (bash) или список (office_officecli)
-    cmd = a.get("command")
+    # 2) command/cmd/script — строка (bash) или список (office_officecli)
+    cmd = _get_command(a)
     if isinstance(cmd, str) and cmd:
         words = cmd.strip().split()[:2]
         return f"cmd:{' '.join(words)}"
@@ -242,7 +254,14 @@ _V_EXACT = {"excel_validate_formula_syntax", "verify_and_record",
             "task_acceptance_review"}
 
 
-def tool_to_group(t):
+# Shell-инструменты и команды чтения: bash с ls/cat/... — это Retrieval (X).
+# Согласовано с taxonomy.refine_by_arguments / refine_v2_by_arguments.
+_SHELL_TOOLS = {"bash", "exec", "terminal", "run_command", "run_script",
+                "process", "sh", "shell"}
+_SHELL_READ_RE = re.compile(r"\b(ls|cat|head|tail|grep|find|pwd|sed|awk|wc|tree)\b")
+
+
+def tool_to_group(t, command=None):
     if not t:
         return "other"
     tl = str(t).lower()
@@ -250,6 +269,9 @@ def tool_to_group(t):
         return "V"
     if tl in _P_EXACT or any(tl.startswith(p) for p in _P_PREFIXES):
         return "P"
+    # shell-вызов с командой чтения (command/cmd/script) → X, а не E
+    if command and tl in _SHELL_TOOLS and _SHELL_READ_RE.search(str(command).lower()):
+        return "X"
     if tl in _E_EXACT or any(tl.startswith(p) for p in _E_PREFIXES):
         return "E"
     if tl in _X_EXACT or any(tl.startswith(p) for p in _X_PREFIXES):
@@ -322,10 +344,13 @@ def classify_thought(content_json):
 
 
 # ─── v4: XEPV-последовательности (point 1) ───
-def xepv_sequence_features(tools_ordered):
-    """tools_ordered: список имён инструментов в порядке (step, stream, event, block)."""
+def xepv_sequence_features(tools_ordered, commands=None):
+    """tools_ordered: имена инструментов в порядке (step, stream, event, block).
+    commands: параллельный список команд (shell+чтение → X); None — без уточнения."""
     import hashlib
-    seq = [tool_to_group(t) for t in tools_ordered]
+    if commands is None:
+        commands = [None] * len(tools_ordered)
+    seq = [tool_to_group(t, c) for t, c in zip(tools_ordered, commands)]
     seq_str = "".join(seq)
     seq_hash = hashlib.md5(seq_str.encode()).hexdigest()[:12] if seq_str else None
 
@@ -560,6 +585,7 @@ def extract_metrics(g, chain, has_full=False):
     # ─── сначала actions/tools, потом всё, что от них зависит ───
     actions = [d for _, d in nodes if d["kind"] == "action"]
     tools = [d["tool_name"] for d in actions]
+    commands = [_get_command(d.get("args")) for d in actions]
     n_actions = len(actions)
     denom = n_actions if n_actions else 1
 
@@ -567,7 +593,7 @@ def extract_metrics(g, chain, has_full=False):
     exec_metrics = execution_chain_metrics(g)
 
     # ─── v4: XEPV-последовательности ───
-    xepv_feats = xepv_sequence_features(tools)
+    xepv_feats = xepv_sequence_features(tools, commands)
 
     # статусы
     status_cnt = Counter(d["status"] for d in actions)
@@ -654,7 +680,7 @@ def extract_metrics(g, chain, has_full=False):
         ent = 0.0
 
     # ---- XEPV доли ----
-    grp = Counter(tool_to_group(t) for t in tools)
+    grp = Counter(tool_to_group(t, c) for t, c in zip(tools, commands))
 
     return {
         "chain_attempt_id": chain["chain_attempt_id"],
@@ -782,7 +808,6 @@ def main():
     ap.add_argument("--overwrite", action="store_true")
     ap.add_argument("--no-full", action="store_true")
     ap.add_argument("--thoughts", action="store_true")
-    ap.add_argument("--include-canary", action="store_true")
     ap.add_argument("--include-empty", action="store_true",
                     help="писать цепочки без actions (все граф-метрики = NA)")
     ap.add_argument("--chunk-chains", type=int, default=200)
@@ -797,10 +822,7 @@ def main():
     engine = create_engine(args.db_url)
 
     print("[chains] loading...")
-    chains_df = pd.read_sql(
-        text(CHAIN_SQL), engine,
-        params={"include_canary": args.include_canary},
-    )
+    chains_df = pd.read_sql(text(CHAIN_SQL), engine)
     chains_df["chain_attempt_id"] = chains_df["chain_attempt_id"].astype(str)
     print(f"[chains] {len(chains_df)} after filters")
 

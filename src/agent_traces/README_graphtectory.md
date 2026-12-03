@@ -30,9 +30,9 @@ python graphectory_pipeline.py --include-empty       # писать и попы�
 python graphectory_pipeline.py --overwrite           # начать файл заново
 ```
  
-Остальные флаги: `--out` (путь к CSV), `--offset`, `--chunk-chains` (размер пачки для запросов к БД), `--include-canary`.
+Остальные флаги: `--out` (путь к CSV), `--offset`, `--chunk-chains` (размер пачки для запросов к БД).
  
-Цепочки берутся из `v_chain_attempts` с фильтром `is_canary = false` и непустыми `model_identifier` и `harness`.
+Цепочки берутся из `v_chain_attempts` с непустыми `model_identifier` и `harness`; канарейки входят в выборку, фильтр только `valid_for_scoring IS TRUE`.
  
 ## 3. Граф
  

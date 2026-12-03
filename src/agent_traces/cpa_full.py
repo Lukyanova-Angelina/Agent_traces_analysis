@@ -123,13 +123,24 @@ def canon_path(p):
     return p.rsplit("/workspace/", 1)[-1] if "/workspace/" in p else p
 
 
+def _get_command(a):
+    """Команда из аргументов: command / cmd / script (строка или argv-список)."""
+    if not isinstance(a, dict):
+        return None
+    for k in ("command", "cmd", "script"):
+        v = a.get(k)
+        if isinstance(v, (str, list)) and v:
+            return v
+    return None
+
+
 def extract_object(a):
     """Канонический объект действия (как в исходном graphectory-пайплайне)."""
     for k in ("file_path", "filePath", "filepath", "file", "filename", "path", "target"):
         v = a.get(k)
         if isinstance(v, str) and v:
             return f"file:{canon_path(v)}"
-    cmd = a.get("command")
+    cmd = _get_command(a)
     if isinstance(cmd, str) and cmd.strip():
         return "cmd:" + " ".join(cmd.split()[:2])
     if isinstance(cmd, list) and cmd:
@@ -177,6 +188,8 @@ def episode_row(ep, idx, cid, harness, model):
 
 
 def cmd_extract(a):
+    # Входные chains (chain_features.csv) уже отфильтрованы по valid_for_scoring IS TRUE
+    # в graphectory_pipeline.CHAIN_SQL. Напрямую к v_chain_attempts не ходим.
     chains = pd.read_csv(a.chains, usecols=["chain_attempt_id", "harness",
                                             "model_identifier", "n_actions"])
     chains = chains[chains["n_actions"].fillna(0) > 0].copy()
