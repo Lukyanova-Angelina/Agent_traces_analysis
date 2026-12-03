@@ -1,0 +1,254 @@
+{
+  "version": "v0.6",
+  "functions": [
+    {
+      "canonical_label": "RETRIEVE_DATA_FROM_EXCEL",
+      "aliases": [
+        "RETRIEVE_FILE",
+        "READ_EXCEL_FILE",
+        "LOAD_DATAFRAME",
+        "RETRIEVE_DATA",
+        "RETRIEVE_DATAFRAME_FROM_EXCEL",
+        "RETRIEVE_DATAFRAME",
+        "LOAD_DATAFRAME",
+        "LOAD_WORKBOOK_AND_PREPARE_OUTPUT",
+        "READ_CSV_FILE",
+        "PARSE_TSV_DATA",
+        "RETRIEVE_DATA_FROM_EXCEL"
+      ],
+      "definition": {
+        "proximal_goal": "Read data from an Excel file.",
+        "principal_output": "DataFrame containing the contents of 'source.xlsx'.",
+        "state_change": "The environment now has a DataFrame object populated with data from the Excel file.",
+        "preconditions": "The file 'source.xlsx' must exist and be accessible."
+      },
+      "rationale": "Consolidating all retrieval functions related to Excel and data loading."
+    },
+    {
+      "canonical_label": "INSTALL_PACKAGE",
+      "aliases": [
+        "INSTALL_PIP",
+        "ACTIVATE_VIRTUAL_ENVIRONMENT",
+        "CHECK_PYTHON_PACKAGE_AVAILABILITY",
+        "CHECK_PYTHON_VERSION_AND_DOCX_LIBRARY",
+        "INSTALL_PACKAGE"
+      ],
+      "definition": {
+        "proximal_goal": "To add new libraries to the Python environment.",
+        "principal_output": "The specified packages (pandas and openpyxl) are installed.",
+        "state_change": "The Python environment now includes the installed packages.",
+        "preconditions": "The user must have access to the Python package manager (pip) and an internet connection."
+      },
+      "rationale": "Grouping all package installation and environment setup functions."
+    },
+    {
+      "canonical_label": "WRITE_FILE",
+      "aliases": [
+        "WRITE_DATA_TO_FILE",
+        "WRITE_EXCEL_FILE",
+        "WRITE_SCRIPT",
+        "WRITE_DOCUMENT",
+        "CREATE_DOCUMENT",
+        "RENAME_WORKSHEET",
+        "WRITE_FILE"
+      ],
+      "definition": {
+        "proximal_goal": "Store data in a file.",
+        "principal_output": "A new or updated file named left.xlsx.",
+        "state_change": "The file left.xlsx is created or modified with new content.",
+        "preconditions": "The content to be written is prepared and the file path is specified."
+      },
+      "rationale": "Combining all file writing functions into a single category."
+    },
+    {
+      "canonical_label": "EXECUTE_SCRIPT",
+      "aliases": [
+        "EXECUTE_PYTHON_SCRIPT",
+        "RUN_SCRIPT",
+        "RUN_PYTHON_SCRIPT",
+        "EXECUTE_BATCH_PROCESS",
+        "EXECUTE_SCRIPT"
+      ],
+      "definition": {
+        "proximal_goal": "Execute a script for data processing.",
+        "principal_output": "Results of the data processing or analysis performed by the script.",
+        "state_change": "Changes in the data or environment based on the execution of the script.",
+        "preconditions": "The script must exist and be executable."
+      },
+      "rationale": "Merging all script execution functions into one."
+    },
+    {
+      "canonical_label": "EDIT_DOCUMENT",
+      "aliases": [
+        "EDIT_FILE_CONTENT",
+        "ADD_PARAGRAPH_TO_DOCUMENT",
+        "INSERT_PARAGRAPH",
+        "SET_DOCUMENT_CONTENT",
+        "EDIT_DOCUMENT",
+        "ADD_DOCUMENT_SECTION"
+      ],
+      "definition": {
+        "proximal_goal": "Update specific content in the document.",
+        "principal_output": "Modified document with new text entries.",
+        "state_change": "The content of the document is altered with new values replacing old ones.",
+        "preconditions": "The document must exist and be accessible for editing."
+      },
+      "rationale": "Combining all document editing functions into one."
+    },
+    {
+      "canonical_label": "VIEW_DOCUMENT",
+      "aliases": [
+        "VIEW_DOCUMENT_OUTLINE",
+        "VIEW_DOCUMENT_SECTION",
+        "LIST_DIRECTORY_CONTENTS",
+        "LIST_FILES_IN_DIRECTORY",
+        "VIEW_DOCUMENT"
+      ],
+      "definition": {
+        "proximal_goal": "To examine the content or structure of the specified document.",
+        "principal_output": "The displayed text content or outline structure of the document.",
+        "state_change": "The document is opened and its content is rendered for viewing.",
+        "preconditions": "The document must exist and be accessible in the specified path."
+      },
+      "rationale": "Grouping all document viewing functions."
+    },
+    {
+      "canonical_label": "VERIFY_FILE_EXISTENCE",
+      "aliases": [
+        "VERIFY_AND_RECORD_FILE_EXISTENCE",
+        "VERIFY_AND_RECORD_OUTPUT_FILE",
+        "VERIFY_AND_RECORD_OUTPUT",
+        "VERIFY_AND_RECORD_ARTIFACT",
+        "VERIFY_AND_RECORD_DELIVERABLE",
+        "VERIFY_ARTIFACT_EXISTS"
+      ],
+      "definition": {
+        "proximal_goal": "Ensure that the specified file or document exists as required.",
+        "principal_output": "Confirmation of the existence of the specified file.",
+        "state_change": "The environment is updated to reflect the verification status of the specified file.",
+        "preconditions": "The expected file name and criteria for verification must be defined."
+      },
+      "rationale": "Consolidating all verification functions related to file existence."
+    },
+    {
+      "canonical_label": "COMPARE_FILES",
+      "aliases": [
+        "VALIDATE_SPREADSHEET",
+        "PROCESS_EXCEL_FILE",
+        "COMPARE_FILES"
+      ],
+      "definition": {
+        "proximal_goal": "To compare the contents of two Excel files.",
+        "principal_output": "Comparison results of 'candidate.xlsx' and 'reference.xlsx'.",
+        "state_change": "The state of the comparison between the two files is established.",
+        "preconditions": "Both 'candidate.xlsx' and 'reference.xlsx' must exist and be accessible."
+      },
+      "rationale": "Grouping functions related to file comparison and validation."
+    },
+    {
+      "canonical_label": "FIND_FILES",
+      "aliases": [
+        "LOAD_WORKBOOKS_AND_PRINT_SHEETNAMES",
+        "RETRIEVE_SHEET_NAMES",
+        "FIND_FILES"
+      ],
+      "definition": {
+        "proximal_goal": "Locate and retrieve information about files in a specified directory.",
+        "principal_output": "List of files or sheet names found.",
+        "state_change": "The environment is queried for files, resulting in a list of matching files.",
+        "preconditions": "The specified directory must exist and contain files."
+      },
+      "rationale": "Combining functions related to file and sheet name retrieval."
+    },
+    {
+      "canonical_label": "DOCUMENT_METADATA",
+      "aliases": [
+        "RETRIEVE_WORKBOOK_METADATA",
+        "EXTRACT_TABLE_INFORMATION",
+        "QUERY_DOCUMENT",
+        "RETRIEVE_HELP_DOCUMENTATION",
+        "RETRIEVE_DOCUMENT_SECTION",
+        "RETRIEVE_DOCUMENT_HELP",
+        "RETRIEVE_LIBRARY_VERSION",
+        "RETRIEVE_DOCUMENT"
+      ],
+      "definition": {
+        "proximal_goal": "Obtain metadata or specific information from documents.",
+        "principal_output": "Metadata details or relevant sections from the document.",
+        "state_change": "No significant state change, but information is retrieved.",
+        "preconditions": "The document must exist and be accessible."
+      },
+      "rationale": "Grouping functions related to document metadata and querying."
+    },
+    {
+      "canonical_label": "NEW_FUNCTION_TRANSFORM_DATA_FORMAT",
+      "aliases": [
+        "TRANSFORM_DATA_FORMAT"
+      ],
+      "definition": {
+        "goal": "Convert data from wide format to long format.",
+        "change": "The structure of the data is altered from wide to long format."
+      }
+    },
+    {
+      "canonical_label": "NEW_FUNCTION_CREATE_DIRECTORY",
+      "aliases": [
+        "CREATE_DIRECTORY"
+      ],
+      "definition": {
+        "goal": "Establish a new directory for file extraction.",
+        "change": "The filesystem now includes the directory /tmp/docx_extract."
+      }
+    },
+    {
+      "canonical_label": "NEW_FUNCTION_PROCESS_DOCUMENT",
+      "aliases": [
+        "PROCESS_DOCUMENT"
+      ],
+      "definition": {
+        "goal": "Extract and display content from a Word document.",
+        "change": "The environment is set to the /workspace directory and the document is processed."
+      }
+    },
+    {
+      "canonical_label": "NEW_FUNCTION_LOAD_SKILL",
+      "aliases": [
+        "LOAD_SKILL"
+      ],
+      "definition": {
+        "goal": "To enable the word processing functionality.",
+        "change": "The environment now has access to word processing capabilities."
+      }
+    },
+    {
+      "canonical_label": "NEW_FUNCTION_CHANGE_DIRECTORY",
+      "aliases": [
+        "CHANGE_DIRECTORY"
+      ],
+      "definition": {
+        "goal": "Navigate to the specified directory for further operations.",
+        "change": "The current directory context is updated to '/workspace'."
+      }
+    },
+    {
+      "canonical_label": "NEW_FUNCTION_RENAME_WORKSHEET",
+      "aliases": [
+        "RENAME_WORKSHEET"
+      ],
+      "definition": {
+        "goal": "Change the name of a worksheet in an Excel file.",
+        "change": "The name of the worksheet in the Excel file is updated."
+      }
+    },
+    {
+      "canonical_label": "NEW_FUNCTION_ADD_DOCUMENT_SECTION",
+      "aliases": [
+        "ADD_DOCUMENT_SECTION"
+      ],
+      "definition": {
+        "goal": "Incorporate a new section into the document.",
+        "change": "The content of the document is modified to include the new section."
+      }
+    }
+  ]
+}

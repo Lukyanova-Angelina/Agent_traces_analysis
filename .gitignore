@@ -1,0 +1,24 @@
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.env
+
+# Data & Models
+data/raw/*
+data/interim/*
+data/processed/*
+*.dump
+*.csv
+models/*
+!data/raw/.gitkeep
+
+
+
+*diag.py
+# Jupyter
+.ipynb_checkpoints/
+
+# OS
+.DS_Store

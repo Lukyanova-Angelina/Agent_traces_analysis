@@ -1,0 +1,1 @@
+SELECT COUNT(*), role FROM (SELECT * FROM v_agent_trace_full LIMIT 100000) GROUP BY role ORDER BY role;

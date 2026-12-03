@@ -1,0 +1,239 @@
+nohup: ввод игнорируется
+[connect] 127.0.0.1:5432/ata_logs_import
+[chains] loading...
+[chains] 11524 after filters
+[resume] already done: 0, todo: 11524
+[chunk 1] 200 chains...
+  actions: 2449
+  full: 11092
+[progress] 143+57empty / 11524 (8.5/sec, 23s)
+[chunk 2] 200 chains...
+  actions: 3212
+  full: 11615
+[progress] 284+116empty / 11524 (8.4/sec, 48s)
+[chunk 3] 200 chains...
+  actions: 2716
+  full: 10750
+[progress] 419+181empty / 11524 (9.1/sec, 66s)
+[chunk 4] 200 chains...
+  actions: 2579
+  full: 9816
+[progress] 550+250empty / 11524 (8.6/sec, 93s)
+[chunk 5] 200 chains...
+  actions: 2210
+  full: 8664
+[progress] 688+312empty / 11524 (8.8/sec, 114s)
+[chunk 6] 200 chains...
+  actions: 1976
+  full: 8805
+[progress] 820+380empty / 11524 (9.3/sec, 129s)
+[chunk 7] 200 chains...
+  actions: 2405
+  full: 10743
+[progress] 966+434empty / 11524 (9.5/sec, 147s)
+[chunk 8] 200 chains...
+  actions: 2452
+  full: 12144
+[progress] 1094+506empty / 11524 (9.9/sec, 162s)
+[chunk 9] 200 chains...
+  actions: 2768
+  full: 10445
+[progress] 1232+568empty / 11524 (9.3/sec, 193s)
+[chunk 10] 200 chains...
+  actions: 2557
+  full: 11693
+[progress] 1368+632empty / 11524 (9.0/sec, 222s)
+[chunk 11] 200 chains...
+  actions: 2426
+  full: 9535
+[progress] 1501+699empty / 11524 (8.6/sec, 256s)
+[chunk 12] 200 chains...
+  actions: 1818
+  full: 7228
+[progress] 1630+770empty / 11524 (8.6/sec, 280s)
+[chunk 13] 200 chains...
+  actions: 3022
+  full: 10924
+[progress] 1771+829empty / 11524 (8.6/sec, 301s)
+[chunk 14] 200 chains...
+  actions: 2947
+  full: 12421
+[progress] 1912+888empty / 11524 (8.5/sec, 329s)
+[chunk 15] 200 chains...
+  actions: 2413
+  full: 10885
+[progress] 2048+952empty / 11524 (8.2/sec, 368s)
+[chunk 16] 200 chains...
+  actions: 3321
+  full: 13918
+[progress] 2185+1015empty / 11524 (8.1/sec, 397s)
+[chunk 17] 200 chains...
+  actions: 2671
+  full: 10292
+[progress] 2317+1083empty / 11524 (8.0/sec, 423s)
+[chunk 18] 200 chains...
+  actions: 2905
+  full: 10870
+[progress] 2454+1146empty / 11524 (8.2/sec, 441s)
+[chunk 19] 200 chains...
+  actions: 1649
+  full: 6658
+[progress] 2594+1206empty / 11524 (8.2/sec, 463s)
+[chunk 20] 200 chains...
+  actions: 3577
+  full: 14362
+[progress] 2746+1254empty / 11524 (8.3/sec, 483s)
+[chunk 21] 200 chains...
+  actions: 2495
+  full: 11021
+[progress] 2873+1327empty / 11524 (8.4/sec, 500s)
+[chunk 22] 200 chains...
+  actions: 2425
+  full: 10286
+[progress] 3011+1389empty / 11524 (8.3/sec, 530s)
+[chunk 23] 200 chains...
+  actions: 2453
+  full: 11037
+[progress] 3151+1449empty / 11524 (8.2/sec, 563s)
+[chunk 24] 200 chains...
+  actions: 2667
+  full: 12057
+[progress] 3288+1512empty / 11524 (8.2/sec, 586s)
+[chunk 25] 200 chains...
+  actions: 2566
+  full: 9008
+[progress] 3422+1578empty / 11524 (8.3/sec, 604s)
+[chunk 26] 200 chains...
+  actions: 2784
+  full: 12074
+[progress] 3572+1628empty / 11524 (8.3/sec, 628s)
+[chunk 27] 200 chains...
+  actions: 2344
+  full: 9562
+[progress] 3718+1682empty / 11524 (8.3/sec, 647s)
+[chunk 28] 200 chains...
+  actions: 3156
+  full: 10035
+[progress] 3846+1754empty / 11524 (8.3/sec, 675s)
+[chunk 29] 200 chains...
+  actions: 3235
+  full: 15343
+[progress] 3994+1806empty / 11524 (8.3/sec, 702s)
+[chunk 30] 200 chains...
+  actions: 2553
+  full: 10576
+[progress] 4124+1876empty / 11524 (8.3/sec, 723s)
+[chunk 31] 200 chains...
+  actions: 2383
+  full: 10844
+[progress] 4257+1943empty / 11524 (8.2/sec, 760s)
+[chunk 32] 200 chains...
+  actions: 2775
+  full: 10249
+[progress] 4384+2016empty / 11524 (8.0/sec, 798s)
+[chunk 33] 200 chains...
+  actions: 2231
+  full: 8046
+[progress] 4519+2081empty / 11524 (8.0/sec, 824s)
+[chunk 34] 200 chains...
+  actions: 2461
+  full: 10213
+[progress] 4667+2133empty / 11524 (8.0/sec, 854s)
+[chunk 35] 200 chains...
+  actions: 2671
+  full: 10997
+[progress] 4799+2201empty / 11524 (7.9/sec, 887s)
+[chunk 36] 200 chains...
+  actions: 2642
+  full: 11179
+[progress] 4955+2245empty / 11524 (7.9/sec, 908s)
+[chunk 37] 200 chains...
+  actions: 2161
+  full: 9600
+[progress] 5083+2317empty / 11524 (8.0/sec, 929s)
+[chunk 38] 200 chains...
+  actions: 2862
+  full: 12220
+[progress] 5221+2379empty / 11524 (8.0/sec, 954s)
+[chunk 39] 200 chains...
+  actions: 2620
+  full: 10741
+[progress] 5347+2453empty / 11524 (8.0/sec, 971s)
+[chunk 40] 200 chains...
+  actions: 3171
+  full: 13397
+[progress] 5474+2526empty / 11524 (8.0/sec, 997s)
+[chunk 41] 200 chains...
+  actions: 2906
+  full: 11866
+[progress] 5600+2600empty / 11524 (8.1/sec, 1015s)
+[chunk 42] 200 chains...
+  actions: 2535
+  full: 10473
+[progress] 5735+2665empty / 11524 (8.1/sec, 1034s)
+[chunk 43] 200 chains...
+  actions: 2235
+  full: 11197
+[progress] 5865+2735empty / 11524 (8.1/sec, 1059s)
+[chunk 44] 200 chains...
+  actions: 2080
+  full: 8682
+[progress] 6001+2799empty / 11524 (8.1/sec, 1084s)
+[chunk 45] 200 chains...
+  actions: 2067
+  full: 9239
+[progress] 6138+2862empty / 11524 (8.2/sec, 1099s)
+[chunk 46] 200 chains...
+  actions: 2590
+  full: 9958
+[progress] 6278+2922empty / 11524 (8.2/sec, 1120s)
+[chunk 47] 200 chains...
+  actions: 3431
+  full: 15596
+[progress] 6423+2977empty / 11524 (8.2/sec, 1140s)
+[chunk 48] 200 chains...
+  actions: 2946
+  full: 9615
+[progress] 6561+3039empty / 11524 (8.3/sec, 1162s)
+[chunk 49] 200 chains...
+  actions: 2860
+  full: 10936
+[progress] 6695+3105empty / 11524 (8.2/sec, 1189s)
+[chunk 50] 200 chains...
+  actions: 2236
+  full: 10437
+[progress] 6834+3166empty / 11524 (8.2/sec, 1218s)
+[chunk 51] 200 chains...
+  actions: 2186
+  full: 7826
+[progress] 6968+3232empty / 11524 (8.2/sec, 1240s)
+[chunk 52] 200 chains...
+  actions: 2458
+  full: 10947
+[progress] 7111+3289empty / 11524 (8.2/sec, 1264s)
+[chunk 53] 200 chains...
+  actions: 2485
+  full: 9013
+[progress] 7252+3348empty / 11524 (8.3/sec, 1283s)
+[chunk 54] 200 chains...
+  actions: 2289
+  full: 9071
+[progress] 7393+3407empty / 11524 (8.3/sec, 1306s)
+[chunk 55] 200 chains...
+  actions: 2604
+  full: 11629
+[progress] 7534+3466empty / 11524 (8.3/sec, 1329s)
+[chunk 56] 200 chains...
+  actions: 2851
+  full: 13191
+[progress] 7670+3530empty / 11524 (8.3/sec, 1354s)
+[chunk 57] 200 chains...
+  actions: 2312
+  full: 9496
+[progress] 7804+3596empty / 11524 (8.3/sec, 1377s)
+[chunk 58] 124 chains...
+  actions: 1689
+  full: 7671
+[progress] 7886+3638empty / 11524 (8.3/sec, 1390s)
+[done] 7886 chains + 3638 empty → chain_features_v4.csv
+v

@@ -1,0 +1,13 @@
+# Project: Agent Traces Research
+
+## Database Context
+- Основная база данных: PostgreSQL, развернута локально.
+- База: `ata_logs_import`, пользователь: `ata_logs`.
+- Подключение через SQLAlchemy: `postgresql://ata_logs:meow2006@localhost:5432/ata_logs_import`.
+- Для изучения схемы и структуры таблиц используй MCP-сервер для PostgreSQL (подключен).
+- НЕ пытайся читать файлы дампа или CSV. Все данные бери из запросов к БД.
+
+## Data Description
+- В базе хранятся трейсы LLM-агентов (харнессы: opencode, hermes, openclaw, ouroboros, direct_mcp).
+- Основные представления (views) для анализа: `v_chain_attempts`, `v_agent_trace_actions`, `v_agent_trace_full`.
+- Для таксономии действий используется `NEW_v_action_categories` (создано нами).

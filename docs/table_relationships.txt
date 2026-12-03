@@ -1,0 +1,231 @@
+СВЯЗИ ТАБЛИЦ ATA (ata_logs) — ТЕКСТОВАЯ ER-ДИАГРАММА
+====================================================
+
+Источники:
+- data/raw/DATA_DICTIONARY.md (описания столбцов, пометки "Связь: ...")
+- data/raw/TRACE_RECONSTRUCTION_GUIDE_20261008.md (порядок чтения трейсов)
+- data/raw/README_бенчмарк.md (контекст прогонов)
+
+Статусы связей:
+- [СЛОВАРЬ]        связь описана в DATA_DICTIONARY.md
+- [ПРЕДПОЛОЖЕНИЕ]  вывод из названий и описаний, в словаре прямо не записан
+- [НЕ ПРОВЕРЕНО]   нужна проверка через pg_constraint / pg_get_viewdef
+
+ВНИМАНИЕ: живая БД не проверена. MCP-сессия не восстановилась: ROLLBACK
+отклонён (разрешены только SELECT), запросы к pg_constraint падают с
+ошибкой set_session. Все FK ниже до проверки считаются словарными.
+
+
+1. УРОВЕНЬ ПРОГОНОВ (Runs -> Chain Attempts -> Step Attempts)
+-------------------------------------------------------------
+
+runs (PK run_id)
+  - run_harnesses.run_id                -> runs.run_id                  [СЛОВАРЬ]
+  - run_datasets.run_id                 -> runs.run_id                  [СЛОВАРЬ]
+  - run_evaluations.run_id              -> runs.run_id                  [СЛОВАРЬ]
+  - runs.requested_model_version_id     -> model_versions (NULL ok)     [СЛОВАРЬ]
+  - runs.original_config_object_sha256  -> binary_objects (NULL ok)     [СЛОВАРЬ]
+  - runs.effective_config_object_sha256 -> binary_objects (NULL ok)     [СЛОВАРЬ]
+  - runs.evidence_entry_id              -> source_entries (NULL ok)     [СЛОВАРЬ]
+
+run_harnesses (PK run_harness_id)
+  - run_id                         -> runs                              [СЛОВАРЬ]
+  - harness_version_id             -> harness_versions (NULL ok)        [СЛОВАРЬ]
+  - effective_config_object_sha256 -> binary_objects (NULL ok)          [СЛОВАРЬ]
+  environment_key = 'unknown' означает неизвестную среду, а не ошибку.
+
+run_datasets (PK run_dataset_id)
+  - run_id                     -> runs                                  [СЛОВАРЬ]
+  - dataset_version_id         -> dataset_versions                      [СЛОВАРЬ]
+  - selected_ids_object_sha256 -> binary_objects (NULL ok)              [СЛОВАРЬ]
+
+run_evaluations (PK run_evaluation_id)
+  - run_id                       -> runs                                [СЛОВАРЬ]
+  - run_dataset_id               -> run_datasets (NULL ok)              [СЛОВАРЬ]
+  - supersedes_run_evaluation_id -> run_evaluations (сам на себя, NULL ok) [СЛОВАРЬ]
+  - selected_attempt_ids_object_sha256,
+    selected_task_ids_object_sha256,
+    original_export_object_sha256 -> binary_objects (NULL ok)           [СЛОВАРЬ]
+  - evidence_entry_id            -> source_entries (NULL ok)            [СЛОВАРЬ]
+
+
+chain_attempts (PK chain_attempt_id)
+  Одна строка = цепочка x прогон x среда x попытка. Повторы не схлопываются.
+  - run_dataset_id              -> run_datasets                          [СЛОВАРЬ]
+  - run_harness_id              -> run_harnesses                         [СЛОВАРЬ]
+  - chain_version_id            -> chain_versions                        [СЛОВАРЬ]
+  - retry_of_attempt_id         -> chain_attempts (сам на себя, NULL ok) [СЛОВАРЬ]
+  - requested_model_version_id  -> model_versions (NULL ok)              [СЛОВАРЬ]
+  - harness_version_id          -> harness_versions (NULL ok)            [СЛОВАРЬ]
+  - error_message_object_sha256,
+    raw_answer_object_sha256,
+    chain_result_object_sha256  -> binary_objects (NULL ok)              [СЛОВАРЬ]
+  - evidence_entry_id           -> source_entries (NULL ok)              [СЛОВАРЬ]
+
+attempt_selection (PK selection_id)
+  Именованный набор результатов: какие попытки вошли в итог после перезапусков.
+  Заменённые попытки остаются в chain_attempts.
+  - run_dataset_id       -> run_datasets                                 [СЛОВАРЬ]
+  - run_harness_id       -> run_harnesses                                [СЛОВАРЬ]
+  - chain_version_id     -> chain_versions                               [СЛОВАРЬ]
+  - selected_attempt_id  -> chain_attempts                               [СЛОВАРЬ]
+  - evidence_entry_id    -> source_entries (NULL ok)                     [СЛОВАРЬ]
+
+step_attempts (PK step_attempt_id)
+  Попытки шагов, включая not_started после обрыва. Наличие строки не значит,
+  что модель вызывалась.
+  - chain_attempt_id            -> chain_attempts                        [СЛОВАРЬ]
+  - chain_step_id               -> chain_steps                           [СЛОВАРЬ]
+  - retry_of_step_attempt_id    -> step_attempts (сам на себя, NULL ok)  [СЛОВАРЬ]
+  - harness_version_id          -> harness_versions (NULL ok)            [СЛОВАРЬ]
+  - requested_model_version_id  -> model_versions (NULL ok)              [СЛОВАРЬ]
+  - agent_prompt_object_sha256,
+    agent_messages_object_sha256,
+    harness_config_object_sha256,
+    error_message_object_sha256 -> binary_objects (NULL ok)              [СЛОВАРЬ]
+  - evidence_entry_id           -> source_entries (NULL ok)              [СЛОВАРЬ]
+
+model_calls (PK model_call_id)
+  Наблюдаемые обращения и снимки контекста. Число строк != число HTTP POST.
+  call_kind: logical / physical / observed_unknown.
+  - step_attempt_id         -> step_attempts                             [СЛОВАРЬ]
+  - parent_model_call_id    -> model_calls (сам на себя, NULL ok)        [СЛОВАРЬ]
+
+Версии и структура цепочек
+  - chain_steps.chain_version_id                -> chain_versions        [СЛОВАРЬ]
+  - chain_steps.step_version_id                 -> step_versions         [СЛОВАРЬ]
+  - chain_steps.prompt_override_object_sha256,
+    chain_steps.handoff_override_object_sha256  -> binary_objects        [СЛОВАРЬ]
+  - step_dependencies.to_chain_step_id          -> chain_steps           [СЛОВАРЬ]
+  - step_dependencies.from_chain_step_id        -> chain_steps (NULL = внешний вход) [СЛОВАРЬ]
+  - dataset_chains.dataset_version_id           -> dataset_versions      [СЛОВАРЬ]
+  - dataset_chains.chain_version_id             -> chain_versions        [СЛОВАРЬ]
+  Один step_version может входить в несколько chain_steps.
+  split и is_canary относятся к набору (dataset_chains), а не к попытке.
+
+Путь уровня прогонов одной строкой:
+  runs -> run_datasets -> chain_attempts -> step_attempts -> model_calls
+  runs -> run_harnesses -> chain_attempts
+  chain_attempts -> chain_versions -> chain_steps -> step_versions
+
+
+2. УРОВЕНЬ ЛОГОВ (Trace Streams -> Trace Events)
+-----------------------------------------------
+
+trace_streams (PK trace_stream_id)
+  Отдельные источники трейса попытки: native, tool_trace, bridge, диагностика.
+  Разные потоки могут повторять одну историю или содержать снимки.
+  - chain_attempt_id   -> chain_attempts                                 [СЛОВАРЬ]
+  - step_attempt_id    -> step_attempts (NULL ok)                        [СЛОВАРЬ]
+  - raw_object_sha256  -> binary_objects (NULL ok)                       [СЛОВАРЬ]
+  - evidence_entry_id  -> source_entries (NULL ok)                       [СЛОВАРЬ]
+
+trace_events (составной ключ trace_stream_id + sequence)
+  Тело события хранится отдельно в CAS. Читаемые поля — проекция.
+  Порядок гарантирован только внутри одного trace_stream_id.
+  - trace_stream_id            -> trace_streams                          [СЛОВАРЬ]
+  - model_call_id              -> model_calls (NULL ok)                  [СЛОВАРЬ]
+  - workspace_snapshot_id      -> workspace_snapshots (NULL ok)          [СЛОВАРЬ]
+  - parent_event_stream_id,
+    parent_event_sequence      -> trace_events (NULL ok, связь явная)    [СЛОВАРЬ]
+  - body_object_sha256         -> binary_objects (полное событие, NULL ok) [СЛОВАРЬ]
+  - arguments_object_sha256    -> binary_objects (NULL ok)               [СЛОВАРЬ]
+  - result_object_sha256       -> binary_objects (NULL ok)               [СЛОВАРЬ]
+  - evidence_entry_id          -> source_entries (NULL ok)               [СЛОВАРЬ]
+  tool_call_id уникален только в пределах попытки шага или сессии.
+  Одинаковые строки в разных запусках не равны одному вызову.
+
+workspace_snapshots (PK workspace_snapshot_id)
+  - step_attempt_id    -> step_attempts                                  [СЛОВАРЬ]
+  - evidence_entry_id  -> source_entries (NULL ok)                       [СЛОВАРЬ]
+
+Путь уровня логов одной строкой:
+  chain_attempts -> trace_streams -> trace_events -> binary_objects -> object_chunks
+  trace_events -> model_calls -> step_attempts
+
+3. УРОВЕНЬ ОБЪЕКТОВ (Binary Objects -> Object Chunks)
+------------------------------------------------------
+
+binary_objects (PK object_sha256)
+  CAS: одна строка на SHA-256 несжатых байтов. Одинаковые байты дедуплицируются,
+  но попытки, события и использования файлов не объединяются.
+  verified подтверждает байты, а не полноту исторического прогона.
+
+object_chunks (составной ключ object_sha256 + chunk_index)
+  Части байтов объекта. payload — bytea, codec (none = без сжатия).
+  - object_sha256  -> binary_objects                                     [СЛОВАРЬ]
+  Чтение: ata_object_text(decode('<sha>','hex')) или
+          ata_object_parts(decode('<sha>','hex'), start, count) для больших объектов.
+
+object_links (PK object_link_id)
+  Явные ссылки между CAS-объектами (вынесенные из JSON крупные тела).
+  - parent_object_sha256  -> binary_objects                              [СЛОВАРЬ]
+  - child_object_sha256   -> binary_objects                              [СЛОВАРЬ]
+
+
+
+4. JOIN PATH: от chain_attempt_id до thought, action, result
+------------------------------------------------------------
+
+Шаг 1. Попытка цепочки
+  v_chain_attempts WHERE chain_attempt_id = '<UUID>'
+  Итог, модель, среда, статусы. Источник: chain_attempts + run_datasets +
+  run_harnesses + dataset_versions + model_versions + harness_versions.                [СЛОВАРЬ]
+
+Шаг 2. Шаги попытки
+  step_attempts WHERE chain_attempt_id = '<UUID>'  ->  step_attempt_id                 [СЛОВАРЬ]
+  (v_step_attempts — то же в виде представления, по TRACE_RECONSTRUCTION_GUIDE)
+
+Шаг 3. Мысли агента (thought) [ПРЕДПОЛОЖЕНИЕ]
+  v_agent_trace_full WHERE step_attempt_id = '<UUID>'
+  Колонки: role, content, full_event, event_order, trace_stream_id.
+  В словаре поля "thought" нет. Предположение: текст мыслей — это content с role
+  = assistant. Проверить по данным.
+  Если content не раскрыт полностью: inline_complete = false, читать body_object_sha256.
+
+Шаг 4. Вызов инструмента (action) [СЛОВАРЬ для колонок, ПРЕДПОЛОЖЕНИЕ для логики]
+  v_agent_trace_actions WHERE step_attempt_id = '<UUID>'
+  Колонки: action, arguments, tool_call_id, action_status, action_source,
+  action_block_index, agent_session_key.
+  Одна строка = один вызов инструмента. Несколько вызовов в одной реплике — отдельные строки.
+
+Шаг 5. Результат инструмента (result) [ПРЕДПОЛОЖЕНИЕ]
+  Вариант A: v_agent_trace_actions -> recovered_result_state, recovered_result_sources
+             (состояние восстановления результата, источники).
+  Вариант B: v_agent_trace_full, строки с role = tool и тем же tool_call_id
+             в пределах step_attempt_id.
+  Вариант C: trace_events.result_object_sha256 -> binary_objects -> object_chunks
+             (сырое тело результата, если выделено из источника).
+  Отсутствие результата не означает потерю данных.
+
+Сводная цепочка:
+  chain_attempt_id
+    -> step_attempts (step_attempt_id)
+      -> v_agent_trace_full      : thought (content, role=assistant) [ПРЕДПОЛОЖЕНИЕ]
+      -> v_agent_trace_actions   : action, arguments, action_status   [СЛОВАРЬ]
+      -> result                  : recovered_result_* или role=tool   [ПРЕДПОЛОЖЕНИЕ]
+
+Важно при сборке фичей:
+  - v_agent_trace_full и v_agent_trace_actions могут содержать дубли одного
+    действия из разных потоков (tool_trace и native). Фильтруйте по
+    action_source и trace_stream_id.
+  - Порядок внутри потока — по event_order, не по порядку строк в БД.
+  - Порядок между разными потоками не доказан.
+
+5. ЧТО НЕ ОПИСАНО В СЛОВАРЕ
+---------------------------
+
+- NEW_v_action_categories: нет ни в DATA_DICTIONARY.md, ни в README.
+  Определение не получено; в путь не включён.
+- Колонки thought и result как отдельных полей в представлениях не задокументированы.
+- Определения представлений (pg_get_viewdef) не получены.
+
+6. ЧТО ПРОВЕРИТЬ ПОСЛЕ ВОССТАНОВЛЕНИЯ MCP
+------------------------------------------
+
+- pg_constraint (contype IN ('p','f')) — подтвердить все FK выше.
+- pg_get_viewdef для v_chain_attempts, v_agent_trace_full, v_agent_trace_actions,
+  NEW_v_action_categories — подтвердить колонки thought/action/result.
+- SELECT * FROM <view> LIMIT 0 — проверить набор колонок.
+
+

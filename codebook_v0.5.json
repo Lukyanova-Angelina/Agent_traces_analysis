@@ -1,0 +1,221 @@
+{
+  "version": "v0.5",
+  "functions": [
+    {
+      "canonical_label": "RETRIEVE_DATA_FROM_EXCEL",
+      "aliases": [
+        "RETRIEVE_FILE",
+        "READ_EXCEL_FILE",
+        "RETRIEVE_DATA",
+        "RETRIEVE_DATAFRAME_FROM_EXCEL",
+        "LOAD_DATAFRAME"
+      ],
+      "definition": {
+        "proximal_goal": "Read data from an Excel file.",
+        "principal_output": "DataFrame containing the contents of the Excel file.",
+        "state_change": "The environment now has a DataFrame object populated with data from the Excel file.",
+        "preconditions": "The Excel file must exist and be accessible."
+      },
+      "rationale": "All read structured data from Excel without modifying state."
+    },
+    {
+      "canonical_label": "WRITE_FILE",
+      "aliases": [
+        "WRITE_DOCUMENT",
+        "WRITE_DATA_TO_FILE",
+        "WRITE_EXCEL_FILE"
+      ],
+      "definition": {
+        "proximal_goal": "Store data in a file.",
+        "principal_output": "A new or updated file created with specified content.",
+        "state_change": "The file is created or modified with new content.",
+        "preconditions": "The content to be written is prepared and the file path is specified."
+      },
+      "rationale": "All involve writing data to files, regardless of file type."
+    },
+    {
+      "canonical_label": "INSTALL_PACKAGE",
+      "aliases": [
+        "INSTALL_PIP"
+      ],
+      "definition": {
+        "proximal_goal": "To add new libraries to the Python environment.",
+        "principal_output": "The specified packages are installed.",
+        "state_change": "The Python environment now includes the installed packages.",
+        "preconditions": "The user must have access to the Python package manager and an internet connection."
+      },
+      "rationale": "Both involve installing packages in the Python environment."
+    },
+    {
+      "canonical_label": "EXECUTE_SCRIPT",
+      "aliases": [
+        "EXECUTE_PYTHON_SCRIPT",
+        "RUN_SCRIPT",
+        "RUN_PYTHON_SCRIPT"
+      ],
+      "definition": {
+        "proximal_goal": "Execute a Python script for data processing.",
+        "principal_output": "Results of the data processing or analysis performed by the script.",
+        "state_change": "Changes in the data or environment based on the execution of the script.",
+        "preconditions": "The Python environment must be set up and the necessary libraries must be available."
+      },
+      "rationale": "All involve executing scripts that may alter data or state."
+    },
+    {
+      "canonical_label": "VIEW_DOCUMENT",
+      "aliases": [
+        "VIEW_DOCUMENT_OUTLINE",
+        "VIEW_DOCUMENT_SECTION"
+      ],
+      "definition": {
+        "proximal_goal": "To view the content or structure of a document.",
+        "principal_output": "The displayed content or outline of the document.",
+        "state_change": "The document is opened and its content is rendered for viewing.",
+        "preconditions": "The document must exist and be accessible."
+      },
+      "rationale": "All involve viewing aspects of a document without modifying it."
+    },
+    {
+      "canonical_label": "EDIT_DOCUMENT",
+      "aliases": [
+        "ADD_PARAGRAPH_TO_DOCUMENT",
+        "INSERT_PARAGRAPH",
+        "SET_DOCUMENT_CONTENT"
+      ],
+      "definition": {
+        "proximal_goal": "Update specific content in the document.",
+        "principal_output": "Modified document with new text entries.",
+        "state_change": "The content of the document is altered with new values replacing old ones.",
+        "preconditions": "The document must exist and be accessible for editing."
+      },
+      "rationale": "All involve modifying the content of a document."
+    },
+    {
+      "canonical_label": "VERIFY_FILE_EXISTENCE",
+      "aliases": [
+        "VERIFY_AND_RECORD_FILE_EXISTENCE",
+        "VERIFY_AND_RECORD_OUTPUT_FILE",
+        "VERIFY_AND_RECORD_ARTIFACT",
+        "VERIFY_ARTIFACT_EXISTS"
+      ],
+      "definition": {
+        "proximal_goal": "Ensure that a specified file or document exists.",
+        "principal_output": "Confirmation of the existence of the specified file.",
+        "state_change": "The environment is updated to reflect the verification status of the specified file.",
+        "preconditions": "The expected file name must be defined prior to verification."
+      },
+      "rationale": "All involve checking for the existence of files or documents."
+    },
+    {
+      "canonical_label": "CREATE_DOCUMENT",
+      "aliases": [
+        "CREATE_DIRECTORY"
+      ],
+      "definition": {
+        "proximal_goal": "To create a new document or directory.",
+        "principal_output": "A new document or directory created at the specified path.",
+        "state_change": "The filesystem now includes the new document or directory.",
+        "preconditions": "The user must have permission to create files or directories in the specified location."
+      },
+      "rationale": "Both involve creating new entities in the filesystem."
+    },
+    {
+      "canonical_label": "LOAD_WORKBOOK",
+      "aliases": [
+        "LOAD_WORKBOOK_AND_PREPARE_OUTPUT",
+        "LOAD_WORKBOOKS_AND_PRINT_SHEETNAMES",
+        "RETRIEVE_SHEET_NAMES"
+      ],
+      "definition": {
+        "proximal_goal": "Load an Excel workbook and prepare it for processing.",
+        "principal_output": "Access to the workbook and its sheet names.",
+        "state_change": "The environment now contains the loaded workbook and its metadata.",
+        "preconditions": "The specified Excel file must exist and be accessible."
+      },
+      "rationale": "All involve loading Excel workbooks for further processing."
+    },
+    {
+      "canonical_label": "PARSE_DATA",
+      "aliases": [
+        "PARSE_TSV_DATA",
+        "READ_CSV_FILE"
+      ],
+      "definition": {
+        "proximal_goal": "Extract and structure data from a file.",
+        "principal_output": "Structured data extracted from the specified file.",
+        "state_change": "Data is read from the file and prepared for processing.",
+        "preconditions": "The specified file must exist and be accessible."
+      },
+      "rationale": "Both involve extracting and structuring data from various file formats."
+    },
+    {
+      "canonical_label": "COMPARE_FILES",
+      "aliases": [],
+      "definition": {
+        "proximal_goal": "To compare the contents of two files.",
+        "principal_output": "Comparison results of the specified files.",
+        "state_change": "The state of the comparison between the two files is established.",
+        "preconditions": "Both files must exist and be accessible."
+      },
+      "rationale": "This function is unique and involves comparing file contents."
+    },
+    {
+      "canonical_label": "TRANSFORM_DATA_FORMAT",
+      "aliases": [],
+      "definition": {
+        "proximal_goal": "Convert data from one format to another.",
+        "principal_output": "Data in the transformed format.",
+        "state_change": "The structure of the data is altered.",
+        "preconditions": "The source file must exist and contain the specified data."
+      },
+      "rationale": "This function is unique and involves transforming data formats."
+    },
+    {
+      "canonical_label": "QUERY_DOCUMENT",
+      "aliases": [],
+      "definition": {
+        "proximal_goal": "Retrieve specific information from a document.",
+        "principal_output": "Relevant sections or data from the document.",
+        "state_change": "The document is accessed and queried for specific content.",
+        "preconditions": "The document must exist and be accessible."
+      },
+      "rationale": "This function is unique and involves querying document content."
+    },
+    {
+      "canonical_label": "ACTIVATE_VIRTUAL_ENVIRONMENT",
+      "aliases": [],
+      "definition": {
+        "proximal_goal": "Prepare the environment for package installation.",
+        "principal_output": "Virtual environment is activated.",
+        "state_change": "The Python virtual environment is now active.",
+        "preconditions": "The specified virtual environment directory exists."
+      },
+      "rationale": "This function is unique and involves activating a virtual environment."
+    },
+    {
+      "canonical_label": "CHECK_PYTHON_ENVIRONMENT",
+      "aliases": [
+        "CHECK_PYTHON_VERSION_AND_DOCX_LIBRARY",
+        "CHECK_PYTHON_PACKAGE_AVAILABILITY"
+      ],
+      "definition": {
+        "proximal_goal": "Determine the installed version of Python and necessary libraries.",
+        "principal_output": "Version information or error messages.",
+        "state_change": "The environment is checked for the presence of Python and libraries.",
+        "preconditions": "Python must be installed in the environment."
+      },
+      "rationale": "Both involve checking the Python environment and installed packages."
+    },
+    {
+      "canonical_label": "EXECUTE_BATCH_PROCESS",
+      "aliases": [],
+      "definition": {
+        "proximal_goal": "To process the specified document in batch mode.",
+        "principal_output": "Results of the batch processing of the document.",
+        "state_change": "The document is processed, and any errors are handled.",
+        "preconditions": "The document and input JSON file must exist and be accessible."
+      },
+      "rationale": "This function is unique and involves batch processing of documents."
+    }
+  ]
+}

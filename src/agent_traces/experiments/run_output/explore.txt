@@ -1,0 +1,118 @@
+
+=== chains by harness x valid x canary ===
+   harness valid_for_scoring  is_canary    n
+direct_mcp             False      False  320
+direct_mcp             False       True    1
+direct_mcp              True      False  703
+direct_mcp              True       True    5
+    hermes             False      False  355
+    hermes             False       True   17
+    hermes              True      False 1119
+    hermes              True       True   18
+  openclaw             False      False 3567
+  openclaw             False       True   10
+  openclaw              True      False 1630
+  openclaw              True       True   22
+  openclaw              None       True    1
+  opencode             False      False  221
+  opencode             False       True    4
+  opencode              True      False 1283
+  opencode              True       True   30
+  opencode              None      False    2
+ ouroboros             False      False  165
+ ouroboros             False       True    2
+ ouroboros              True      False  745
+ ouroboros              True       True    5
+   unknown              None      False 1414
+   unknown              None       True   27
+
+=== model_identifier (valid, non-canary) ===
+          model_identifier    harness    n
+    GigaChat-3.5-432B-A28B   openclaw 1244
+    GigaChat-3.5-432B-A28B   opencode  988
+    GigaChat-3.5-432B-A28B     hermes  790
+    GigaChat-3.5-432B-A28B direct_mcp  603
+    GigaChat-3.5-432B-A28B  ouroboros  586
+            GigaChat-2-Max   openclaw  176
+            GigaChat-2-Max     hermes  141
+          stealth/ox-alpha   opencode  109
+          stealth/ox-alpha  ouroboros  100
+          stealth/ox-alpha   openclaw   99
+          stealth/ox-alpha     hermes   99
+        z-ai/glm-5.3-flash direct_mcp   61
+            GigaChat-2-Max   opencode   57
+        z-ai/glm-5.3-flash     hermes   46
+        z-ai/glm-5.3-flash   openclaw   44
+        z-ai/glm-5.3-flash   opencode   43
+              z-ai/glm-5.2   openclaw   30
+              z-ai/glm-5.2     hermes   30
+              z-ai/glm-5.2   opencode   30
+              z-ai/glm-5.2  ouroboros   30
+        z-ai/glm-5.3-flash  ouroboros   28
+          stealth/ox-alpha direct_mcp   26
+        moonshotai/kimi-k3   openclaw   18
+          GigaChat-3-Ultra   opencode   18
+              z-ai/glm-5.3   opencode   15
+        moonshotai/kimi-k3   opencode   15
+              z-ai/glm-5.2 direct_mcp   13
+deepseek/deepseek-v4-flash   openclaw   12
+          GigaChat-3-Ultra     hermes    5
+           qwen/qwen3.5-9b   opencode    3
+          qwen/qwen3.6-27b   opencode    3
+          qwen/qwen3.6-27b   openclaw    3
+          qwen/qwen3.6-27b     hermes    3
+           qwen/qwen3.5-9b     hermes    3
+        qwen/qwen3.7-flash   opencode    2
+        qwen/qwen3.7-flash     hermes    2
+        qwen/qwen3.7-flash   openclaw    2
+          GigaChat-3-Ultra   openclaw    2
+        qwen/qwen3.7-flash  ouroboros    1
+
+=== status ===
+              status    n
+             invalid 3509
+       model_failure 3122
+           completed 2438
+             unknown 1281
+         model_error  941
+              failed  163
+   invalid_prelaunch  110
+   invalid_telemetry   90
+invalid_verification   12
+
+=== dataset_family x dataset_task_id count ===
+dataset_family  tasks  chains
+      ata-docx    101     505
+ata-historical    403   10656
+      ata-xlsx    101     505
+
+=== actions: action_status ===
+     action_status      n
+         requested 101403
+               NaN  24827
+         completed  21130
+             error   1671
+                ok    397
+     non_zero_exit     97
+           running     58
+ workspace_blocked     14
+       shell_error      3
+light_mode_blocked      1
+           blocked      1
+
+=== actions: action_source ===
+                  action_source      n
+                      canonical 100410
+              native_supplement  49128
+canonical_with_native_arguments     64
+
+=== new_v_action_categories: category ===
+ action_category     n
+    1. Code & OS 69033
+  2. File System 40523
+   3. Office MCP 22317
+   4. Agent Meta 16775
+6. Other/Unknown   737
+ 5. Web & Vision   217
+
+=== full: stream_kind x role ===

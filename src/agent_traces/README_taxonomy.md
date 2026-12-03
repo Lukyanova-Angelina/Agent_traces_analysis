@@ -80,3 +80,13 @@ python taxonomy.py --mode actions --compare   # + diff coala_legacy → coala
 - Колонки `v_agent_trace_actions` (`event_order`, `action_block_index`, `action_status`, `arguments`) не сверены со словарём данных.
 - Язык текстов мыслей по моделям не измерен.
 - Покрытие инструментов по всем харнесам и моделям не снято.
+
+
+
+⚠️ ВНИМАНИЕ: 5 связок имеют <5 мыслей:
+harness   model_identifier          
+hermes    GigaChat-2-Max                4
+opencode  deepseek/deepseek-v4-flash    1
+          qwen/qwen3.5-9b               2
+unknown   GigaChat-2-Max                4
+          openai/gpt-4.1-nano           1
