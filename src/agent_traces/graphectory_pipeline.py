@@ -53,7 +53,6 @@ FIELDS = [
     "graph_depth", "branching_mean", "branching_max",
     "n_parallel_blocks", "n_sessions", "n_step_switches",
     "transition_entropy",
-        # ... существующие поля до n_other_tools ...
     "frac_X", "frac_E", "frac_P", "frac_V", "n_other_tools",
 
     # ─── v4: XEPV-последовательности ───
@@ -70,9 +69,7 @@ FIELDS = [
     "n_planning_thoughts", "n_reflexive_thoughts", "n_other_thoughts",
     "frac_planning_thoughts",
 
-    # ... существующие метаданные ...
     "expected_step_count", "completed_step_count", "chain_completed_fraction",
-    # ...
     "full_pass", "task_score",
 ]
 

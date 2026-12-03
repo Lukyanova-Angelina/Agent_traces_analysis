@@ -95,16 +95,6 @@ ACTION_TO_ACTONOMY = {
     "NULL": "Unknown", None: "Unknown"
 }
 
-# Legacy-маппинг Act-ONOMY → CoALA (Internal / External / Memory) для get_coala_legacy.
-# Здесь Communication — отдельная категория, Memory — отдельный ярлык; результат
-ACTONOMY_TO_COALA = {
-    "Planning": "Internal", "Reasoning": "Internal", "Deciding": "Internal",
-    "Evaluating": "Internal", "Reflecting": "Internal", "Learning": "Internal",
-    "Communication": "External", "Retrieval": "External",
-    "Grounding": "External", "Executing": "External",
-    "Memory": "Memory", "Unknown": "Unknown", "Other": "Other"
-}
-
 
 # Детальный маппинг "имя инструмента → (actonomy, sub-action)" по Act-ONOMY.
 # Используется новой разметкой get_actonomy_and_subaction.
@@ -395,11 +385,6 @@ def get_actonomy(action, arguments):
     return ACTION_TO_ACTONOMY.get(action, "Other")
 
 
-def get_coala_legacy(actonomy):
-    """Legacy CoALA (Internal / External / Memory) поверх старой actonomy — для сравнения."""
-    return ACTONOMY_TO_COALA.get(actonomy, "Other")
-
-
 def get_actonomy_and_subaction(action, arguments):
     """
     Новая разметка: (actonomy, sub-action) по Act-ONOMY.
@@ -547,12 +532,11 @@ def _extract_text(content):
     return str(content)
 
 
-def run_actions_pipeline(compare=False):
+def run_actions_pipeline():
     """
     Читает v_agent_trace_actions, размечает действия и сохраняет
-    actions_with_taxonomy.csv. Legacy-колонки (actonomy_legacy, coala_legacy)
-    идут рядом с новыми (actonomy, subaction, coala) для сравнения.
-    compare=True — печатает diff coala_legacy → coala.
+    actions_with_taxonomy.csv. Legacy-колонка (actonomy_legacy)
+    идёт рядом с новыми (actonomy, subaction, coala) для сравнения.
     """
     engine = create_engine(DB_URL)
 
@@ -570,11 +554,10 @@ def run_actions_pipeline(compare=False):
     print(f"Загружено строк: {len(df)}")
 
     # Legacy-разметка (для сравнения)
-    print("Разметка actonomy_legacy + coala_legacy...")
+    print("Разметка actonomy_legacy...")
     df["actonomy_legacy"] = df.apply(
         lambda r: get_actonomy(r["action"], r["arguments"]), axis=1
     )
-    df["coala_legacy"] = df["actonomy_legacy"].apply(get_coala_legacy)
 
     # Новая разметка
     print("Разметка actonomy + subaction...")
@@ -605,9 +588,6 @@ def run_actions_pipeline(compare=False):
 
     print("\n=== subaction (топ-20) ===")
     print(df["subaction"].value_counts().head(20))
-
-    print("\n=== coala_legacy (старая) ===")
-    print(df["coala_legacy"].value_counts())
 
     print("\n=== coala (новая, адаптированная) ===")
     print(df["coala"].value_counts())
@@ -651,18 +631,6 @@ def run_actions_pipeline(compare=False):
         "Unknown":  "Unknown",
         "Other":    "Unknown",
     }
-    # Diff coala_legacy → coala (диагностика переездов)
-    if compare:
-        diff = df[df["coala_legacy"] != df["coala"]]
-        print(f"\n=== DIFF coala_legacy → coala ===")
-        print(f"Строк с изменением: {len(diff)} "
-              f"({100 * len(diff) / len(df):.1f}%)")
-        print("\nТоп-20 переездов (action, coala_legacy → coala):")
-        top = (diff.groupby(["action", "coala_legacy", "coala"])
-                    .size()
-                    .sort_values(ascending=False)
-                    .head(20))
-        print(top)
 
     # Какие инструменты попали в "Other" (в новой или legacy-разметке)
     other_new = df[df["actonomy"] == "Other"]["action"].unique()
@@ -757,8 +725,7 @@ def run_thoughts_pipeline():
 
 def main():
     """
-    CLI-точка входа. --mode actions | thoughts | both (по умолчанию both);
-    --compare — diff coala_legacy → coala (только при --mode actions/both).
+    CLI-точка входа. --mode actions | thoughts | both (по умолчанию both).
     """
     ap = argparse.ArgumentParser()
     ap.add_argument(
@@ -766,11 +733,6 @@ def main():
         choices=["actions", "thoughts", "both"],
         default="both",
         help="actions — разметка действий; thoughts — разбор мыслей; both — оба",
-    )
-    ap.add_argument(
-        "--compare",
-        action="store_true",
-        help="вывести diff coala_legacy vs coala (для диагностики переездов)",
     )
     args = ap.parse_args()
 
@@ -782,7 +744,7 @@ def main():
         print("=" * 60)
         print("PIPELINE: ACTIONS")
         print("=" * 60)
-        run_actions_pipeline(compare=args.compare)
+        run_actions_pipeline()
 
     if args.mode in ("thoughts", "both"):
         print("\n" + "=" * 60)

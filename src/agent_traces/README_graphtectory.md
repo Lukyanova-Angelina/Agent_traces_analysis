@@ -119,5 +119,5 @@ python graphectory_pipeline.py --overwrite           # начать файл з�
  
 ## 7. Вспомогательные скрипты
  
-`extract_traces.py` и `build_features_taxonomy` (таблица «попытка × инструмент») в этом пайплайне не используются. Их можно удалить, если не нужны для ручной проверки данных. Категории инструментов из `TaxonomyMapper` стоит перенести в `tool_to_group` или в таблицу семейств из `taxonomy.py`, чтобы не держать три разных словаря.
+`extract_traces.py` и `build_features_taxonomy` (таблица «попытка × инструмент») в этом пайплайне не используются. Их можно удалить, если не нужны для ручной проверки данных. Три словаря категорий инструментов (Act-ONOMY в taxonomy.py, XEPV в graphectory_pipeline.py, tool-family в SQL-view NEW_v_action_categories) — разные оси, не сливаются. См. MERGE_PLAN.md §0.
  

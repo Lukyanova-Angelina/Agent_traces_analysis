@@ -7,12 +7,13 @@ CPA: весь пайплайн в одном файле.
   python cpa.py label       --sample pilot.csv --out proposals.jsonl --limit 25
   python cpa.py label       --sample sample.csv --out proposals.jsonl      # докачка пропущенных
   python cpa.py consolidate --proposals proposals.jsonl --codebook codebook.json --out labelled.csv
+  python cpa.py consolidate --proposals proposals.jsonl --fuzzy    # + fuzzy-fallback непокрытых меток
   python cpa.py report      --proposals proposals.jsonl
   python cpa.py agreement   --a runA.jsonl --b runB.jsonl
 
 .env: ATA_DB_URL, CPA_API_KEY, CPA_API_BASE, CPA_MODEL, CPA_TEMPERATURE (по умолчанию 0)
 """
-import argparse, json, os, random, re, sys, time
+import argparse, difflib, json, os, random, re, sys, time
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -161,13 +162,17 @@ def build_episodes(acts):
 def episode_row(ep, idx, cid, harness, model):
     acts = ep["actions"]
     first = acts[0]["arguments"]
+    tools_inside = sorted({a["action"] for a in acts})
     return {
         "chain_attempt_id": cid, "harness": harness, "model_identifier": model,
         "episode_id": idx, "step_index": ep["step_index"], "n_actions": len(acts),
         "tool_name": ep["tool_name"], "obj": ep["obj"] or "",
+        "event_order_first": acts[0]["event_order"],
+        "event_order_last": acts[-1]["event_order"],
         "statuses": "|".join(sorted({str(a["action_status"] or "unknown") for a in acts})),
         "unique_args": len({a["arguments"][:200] for a in acts}),
         "sample_args": first[:300] + ("..." if len(first) > 300 else ""),
+        "tools_inside": "|".join(tools_inside),
     }
 
 
@@ -287,6 +292,12 @@ def pick_def(recs):
     return {k: recs[0]["proposal"].get(k, "") for k in FIELDS}
 
 
+def fuzzy_match(label, canonical_labels):
+    """Opt-in fallback (--fuzzy): ближайшая каноническая метка по строке (difflib, cutoff=0.4)."""
+    matches = difflib.get_close_matches(label, canonical_labels, n=1, cutoff=0.4)
+    return matches[0] if matches else None
+
+
 def cmd_consolidate(a):
     recs = [r for r in load_jsonl(a.proposals) if r["_status"] == "ok"]
     groups = defaultdict(list)
@@ -335,10 +346,22 @@ def cmd_consolidate(a):
             canon[c]["aliases"].append(lab)
             owner[lab] = c
 
-    # 3. остаток — одиночные функции, помеченные для ручной проверки.
-    #    Fuzzy-merge по строке намеренно не используется.
-    for lab in labels:
-        if lab not in owner:
+    # 3. остаток — fuzzy-fallback (только при --fuzzy) либо singletons для ручной проверки.
+    #    По умолчанию fuzzy выключен: непокрытая метка становится singleton (поведение без изменений).
+    rest = [l for l in labels if l not in owner]
+    canonical_labels = [f["canonical_label"] for f in funcs]
+    if a.fuzzy and rest:
+        print(f"[fuzzy] fallback для {len(rest)} непокрытых меток (difflib, cutoff=0.4)")
+    for lab in rest:
+        match = fuzzy_match(lab, canonical_labels) if a.fuzzy else None
+        if match:
+            for f in funcs:
+                if f["canonical_label"] == match:
+                    f.setdefault("aliases", []).append(lab)
+                    break
+            owner[lab] = match
+            print(f"  fuzzy: {lab} → {match}")
+        else:
             funcs.append({"canonical_label": lab, "aliases": [lab],
                           "definition": pick_def(groups[lab]),
                           "rationale": "singleton: не покрыто LLM, проверить вручную"})
@@ -426,6 +449,8 @@ def main():
     p.add_argument("--proposals", default="proposals.jsonl")
     p.add_argument("--codebook", default="codebook.json")
     p.add_argument("--out", default="labelled.csv")
+    p.add_argument("--fuzzy", action="store_true",
+                   help="fuzzy-fallback (difflib, cutoff=0.4) для непокрытых меток (по умолчанию off)")
     p.set_defaults(fn=cmd_consolidate)
 
     p = sub.add_parser("report")

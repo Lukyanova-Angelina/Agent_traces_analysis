@@ -47,18 +47,17 @@ Views, доступные в БД (полный список — в словар
 **Действия.** ~110 сырых имён инструментов → три уровня детализации: **3 / 10 / 46** категорий.
 Для каждого вызова есть три представления:
 - `actonomy_legacy` — 10 категорий Act-ONOMY v1 (Retrieval / Grounding / Executing / …);
-- `coala_legacy` — CoALA legacy (Internal / External / Memory);
 - `actonomy` + `subaction` — Act-ONOMY-совместимая + sub-action;
 - `coala` — CoALA v2 (Memory → Internal, Retrieval → External, точечные override).
 
 «Обманчивые» инструменты уточняются по аргументам (`bash`/`exec`/`terminal`, `browser`, `read` с `command`, `office_officecli`).
-Выход: `actions_with_taxonomy.csv` + распределения + проверки консистентности (`--compare` даёт diff `coala_legacy → coala`).
+Выход: `actions_with_taxonomy.csv` + распределения + проверки консистентности.
 
 **Мысли.** Из `content` (`role='assistant'`) rule-based по regex: `Reflecting` / `Planning` / `Reasoning` / `Other` / `Empty`.
 Дедупликация по `(chain_attempt_id, step_attempt_id, event_order)` с приоритетом `stream_kind`: `native > tool_trace > bridge`.
 Выход: `thoughts_with_taxonomy.csv` + распределение по harness + средняя `confidence`.
 
-Режимы: `--mode actions | thoughts | both`, `--compare`.
+Режимы: `--mode actions | thoughts | both`.
 
 **Известная проблема:** почти половина мыслей попадает в `Other`. Причины-кандидаты — английские regex при русских ответах моделей, слишком узкие паттерны, приоритет `Reflecting > Planning > Reasoning`. Нужно диагностировать и предложить baseline получше.
 
@@ -86,7 +85,7 @@ Views, доступные в БД (полный список — в словар
 8. Langutory с run-length не построен.
 9. Сиротские колонки-заглушки в `FIELDS`.
 
-### 3.3 CPA — процедурная регуляция (`cpa.py`)
+### 3.3 CPA — процедурная регуляция (`cpa_full.py`)
 
 Идея: *Canonical Procedural Actions* (arXiv:2609.24264). CPA = наблюдаемая процедурная функция с полями: цель, выход, изменение состояния, предусловия; привязана к **якорю** — первому событию, реализующему функцию.
 
@@ -100,13 +99,13 @@ Views, доступные в БД (полный список — в словар
 
 ## 4. Сквозные проблемы (касаются всех трёх пайплайнов)
 
-1. **Дубли потоков** — фильтр `stream_kind='native'` отсутствует в `taxonomy.py`, `cpa.py`, `graphectory_pipeline.py`. Один вызов может считаться несколько раз.
+1. **Дубли потоков** — фильтр `stream_kind='native'` отсутствует в `taxonomy.py`, `cpa_full.py`, `graphectory_pipeline.py`. Один вызов может считаться несколько раз.
 2. **Невалидные попытки** — нет фильтра `chain_attempts.valid_for_scoring IS TRUE`; `is_canary` заявлен в docstring, но в SQL не фильтруется.
 3. **Ключи аргументов различаются по моделям** — код читает только `command`; у Qwen/Llama/GigaChat может быть `cmd`, `script` или строка JSON.
 4. **Мысли на русском** — английские regex → масса `Other`. Проверить долю кириллицы.
 5. **Утечка задач** — одна задача идёт в 5 средах; делить train/test по `dataset_task_id`.
 6. **Regex без границ слов** — `"cat "` матчит `concat `, `"ls "` — `tools `, `"find "` — `refind `.
-7. **Два почти одинаковых словаря CoALA** — `ACTONOMY_TO_COALA` и `ACTONOMY_TO_coala` (регистр + содержание).
+7. **Словарь CoALA** — legacy-дубль `ACTONOMY_TO_COALA` удалён при очистке; остался один `ACTONOMY_TO_coala`, риск «использовать не тот» снят.
 8. **Пустой вход** — распаковка `t[0]`/`t[1]` падает; нужен ранний выход.
 9. **Порядок событий** — `ORDER BY event_order` без `trace_stream_id` не даёт строгого порядка.
 10. **Мало данных по связкам** — есть связки с <5 мыслями (hermes/GigaChat-2-Max — 4, opencode/deepseek-v4-flash — 1, opencode/qwen3.5-9b — 2, unknown/GigaChat-2-Max — 4, unknown/gpt-4.1-nano — 1).
@@ -115,7 +114,7 @@ Views, доступные в БД (полный список — в словар
 
 - Формализации (таксономия, граф, CPA) — в разной степени готовности, есть блокирующие баги (см. выше).
 - **Классификация ещё не начата.** Нужен **самый базовый** baseline.
-- Есть подозрение, что в репозитории много дублирующегося/устаревшего кода (например, `extract_traces.py`, `build_features_taxonomy` в графовом пайплайне не используются; три разных словаря категорий инструментов).
+- Ранее в репозитории было много дублирующегося/устаревшего кода. В фазе 2 вычищены `extract_traces.py`, root `taxonomy.py`, `agent_research_pipeline.py` и `CPA/*` (кроме `cpa_analysis.py`); третий словарь категорий инструментов (`TaxonomyMapper`) удалён — осталась SQL-view `NEW_v_action_categories`.
 
 ## 6. Цели на текущий этап
 

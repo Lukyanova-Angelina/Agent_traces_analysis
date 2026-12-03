@@ -65,7 +65,7 @@
 
 **Сквозные:**
 
-- [ ] Фильтр `stream_kind='native'`: через `v_trace_index` (по `trace_stream_id`) или `action_source`? Иначе — сверить со словарём.
+- [ ] Фильтр `stream_kind='native'`не нужен
 - [ ] `valid_for_scoring`, `is_canary` — из `v_chain_attempts` / `chain_attempts`, а не выдуманы?
 - [ ] `arguments`: fallback на `command` / `cmd` / `script` / строку-JSON?
 - [ ] `content` в `v_agent_trace_full` парсится как массив блоков, а не `content::text` / `str(content)`?
@@ -148,7 +148,7 @@
 ## 4. Режим «одна фаза — один чат»
 
 Пользователь работает в Cline, токены дорогие. Каждая новая команда — новый чат. Работай через `STATE.md`.
-
+Создание AUDIT_REPORT.md, BASELINE_PLAN.md, CLEANUP_PLAN.md, STATE.md разрешено без подтверждения».
 ### `STATE.md` — формат
 
 ```markdown

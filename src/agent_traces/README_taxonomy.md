@@ -11,7 +11,6 @@
 | Колонка | Что это | Источник |
 |---|---|---|
 | `actonomy_legacy` | 10 категорий Act-ONOMY v1 (Retrieval / Grounding / Executing / ...) | `ACTION_TO_ACTONOMY` + refine по аргументам |
-| `coala_legacy` | legacy CoALA (Internal / External / Memory) | `ACTONOMY_TO_COALA` |
 | `actonomy` | Act-ONOMY-совместимая (Executing / Reflecting / ...) | `ACTION_TO_SUBACTION` + refine по аргументам |
 | `subaction` | sub-action Act-ONOMY (`from_local_corpus`, `executing_plan`, `with_users`, ...) | то же |
 | `coala` | CoALA v2: Memory → Internal, Retrieval → External, точечные override | `ACTONOMY_TO_coala` + `SUBACTION_TO_coala` |
@@ -22,7 +21,7 @@
 - `read` с полем `command`: трактуется как shell → Executing.
 - `office_officecli`: `query`/`get` → Retrieval, иначе Grounding.
 
-Результат: **`actions_with_taxonomy.csv`** + распределения + проверки консистентности (Communication должна уйти в Grounding, CoALA для Memory/from_open_web/from_relevant_context/from_skill_library/terminating). С `--compare` дополнительно печатается diff `coala_legacy → coala`.
+Результат: **`actions_with_taxonomy.csv`** + распределения + проверки консистентности (Communication должна уйти в Grounding, CoALA для Memory/from_open_web/from_relevant_context/from_skill_library/terminating).
 
 ### 2. Мысли (`v_agent_trace_full`, `role='assistant'`)
 
@@ -47,7 +46,6 @@ export ATA_DB_URL="postgresql://user:pass@host/db"   # или в .env
 python taxonomy.py --mode actions             # только действия
 python taxonomy.py --mode thoughts            # только мысли
 python taxonomy.py --mode both                # оба (по умолчанию)
-python taxonomy.py --mode actions --compare   # + diff coala_legacy → coala
 
 
 
@@ -72,7 +70,7 @@ python taxonomy.py --mode actions --compare   # + diff coala_legacy → coala
 11. **`is_canary` заявлен в описании, но не фильтруется.** Канареечные задания попадают в выборку.
 
 ### Технические
-12. **Два почти одинаковых словаря CoALA.** `ACTONOMY_TO_COALA` и `ACTONOMY_TO_coala` различаются регистром и содержанием. Легко использовать не тот.
+12. **Единый словарь CoALA.** Legacy-дубль словаря CoALA (`ACTONOMY_TO_COALA`) удалён при очистке; остался один `ACTONOMY_TO_coala`. Риск «использовать не тот словарь» снят.
 13. **Пустой вход.** При пустом `v_agent_trace_actions` распаковка `t[0]` и `t[1]` упадёт. Нужен ранний выход.
 14. **Порядок событий.** `ORDER BY event_order` без `trace_stream_id` не даёт строгого общего порядка, и это уже отмечено в комментарии кода.
 
