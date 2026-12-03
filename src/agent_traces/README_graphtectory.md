@@ -87,7 +87,14 @@ python graphectory_pipeline.py --overwrite           # начать файл з�
 Правила сопоставления в `tool_to_group`: сначала точные имена, потом префиксы.
  
 **Мысли ассистента** (только с `--full`)
-`n_assistant_messages`, `n_user_messages`, `n_planning_thoughts`, `n_reflexive_thoughts`, `n_other_thoughts`, `frac_planning_thoughts`. Классификация по ключевым словам.
+`n_assistant_messages`, `n_user_messages`, `n_planning_thoughts`, `n_reflexive_thoughts`, `n_reasoning_thoughts`, `n_verification_thoughts`, `n_completion_thoughts`, `n_other_thoughts`, `frac_planning_thoughts`, `frac_reasoning_thoughts`, `frac_verification_thoughts`, `frac_completion_thoughts`.
+
+Тип мысли определяется **единым источником — `taxonomy.py`** (`_extract_text` → `_strip_service_text` → `classify_thought`), а не собственными ключевыми словами графа (`_PLANNING_KW`/`_REFLEXIVE_KW` удалены), чтобы признаки графа совпадали со `thoughts_with_taxonomy.csv`. Шесть типов: `Reflecting`, `Planning`, `Reasoning`, `Verification`, `Completion`, `Other`; плюс служебный `Empty`.
+
+- текст берётся только из текстовых блоков `content`; `tool_use`-only/не-текстовый content → `Empty`;
+- служебные токены (`NO_REPLY`, `MEDIA:*`, `<unk>`/`<|...|>`) отсекаются `_strip_service_text` → `Empty` и ни в один из счётчиков не попадают;
+- доли `frac_*_thoughts` считаются от `n_assistant_messages`;
+- реплики ассистента дедуплицируются по `(step_attempt_id, content)`.
  
 **Метаданные и исход** (из `v_chain_attempts`)
 `harness`, `model_identifier`, `status`, `expected_step_count`, `completed_step_count`, `chain_completed_fraction`, `end_to_end_seconds`, токены, `full_pass`, `task_score`.
@@ -100,7 +107,7 @@ python graphectory_pipeline.py --overwrite           # начать файл з�
 2. **Нет фильтра потоков.** Запрос `v_agent_trace_actions` не отбирает `stream_kind`. Если один вызов есть в нескольких потоках, он попадёт в граф несколько раз и завысит `n_actions` и все частоты. Нужен фильтр по `native` через `v_trace_index`.
 3. **Нет фильтра валидности.** `valid_for_scoring` не проверяется, попытки с ошибками телеметрии идут в признаки.
 4. **Группы X/E/P/V по именам.** Правила простые: `docx_write_document` попадает в E по префиксу, а не по смыслу. Для новых инструментов проверить вручную.
-5. **Мысли на английском.** Ключевые слова английские. Для русских ответов классификация почти всегда даёт `other`.
+5. **Мысли — rule-based regex из `taxonomy.py`.** Паттерны `THOUGHT_PATTERNS` английские (для `Verification`/`Completion` есть несколько русских). Отрицания и контекст не учитываются; часть русскоязычных мыслей уходит в `Other`/`Empty`.
 6. **Ошибочные статусы.** Список статусов ошибок взят из наблюдений. Если в данных есть `model_error`, `invalid_telemetry` или другие значения, их стоит проверить: `model_error` сейчас попадает в `other`.
 7. **Нет фаз из статьи.** Localization / Patch / Validation заменены группами X/E/P/V. Алгоритм разметки фаз из статьи (учёт тестовых файлов и факта патча) не реализован, поэтому `frac_*` не эквивалентны фазам статьи.
 8. **Нет Langutory.** Строка фаз со сжатием повторов не строится. Ближайший аналог — `xepv_sequence`, но без run-length.

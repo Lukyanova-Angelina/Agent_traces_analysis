@@ -32,6 +32,13 @@ import pandas as pd
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
+# ─── единый источник истины по таксономии мыслей ───
+# graphectory импортирует ту же классификацию, что и taxonomy.py, чтобы признаки
+# графа и thoughts_with_taxonomy.csv не расходились: 6 типов (Reflecting,
+# Planning, Reasoning, Verification, Completion, Other) + служебный Empty.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from taxonomy import _extract_text, _strip_service_text, classify_thought  # noqa: E402
+
 
 load_dotenv()
 DEFAULT_DB_URL = os.environ.get(
@@ -67,8 +74,10 @@ FIELDS = [
 
     # ─── v4: component schema (2608.06909) ───
     "n_user_messages", "n_assistant_messages",
-    "n_planning_thoughts", "n_reflexive_thoughts", "n_other_thoughts",
-    "frac_planning_thoughts",
+    "n_planning_thoughts", "n_reflexive_thoughts", "n_reasoning_thoughts",
+    "n_verification_thoughts", "n_completion_thoughts", "n_other_thoughts",
+    "frac_planning_thoughts", "frac_reasoning_thoughts",
+    "frac_verification_thoughts", "frac_completion_thoughts",
 
     "expected_step_count", "completed_step_count", "chain_completed_fraction",
     "full_pass", "task_score",
@@ -288,59 +297,21 @@ def _node_sort_key(r):
         int(r["action_block_index"]) if r["action_block_index"] is not None else 0,
     )
 
-# ─── v4: классификация мыслей (2608.06909 component schema) ───
-_PLANNING_KW = (
-    "plan", "todo", "next step", "i will", "i should", "let me",
-    "first", "then", "approach", "strategy", "step 1", "goal",
-    "need to", "will need", "must",
-)
-_REFLEXIVE_KW = (
-    "seems", "looks like", "error", "fail", "hmm", "wait",
-    "actually", "unexpected", "incorrect", "wrong", "issue",
-    "problem", "not what", "let me try", "instead", "however",
-    "failed", "broken",
-)
+# ─── v4: классификация мыслей (единый источник — taxonomy.py) ───
+def _thought_type_of(content_json):
+    """
+    Тип мысли по content через таксономию из taxonomy.py (единый источник).
 
-
-def _content_to_text(content_json):
-    """Извлекает текст из content jsonb (dict / list / str)."""
-    if not content_json:
-        return ""
-    try:
-        v = json.loads(content_json)
-    except Exception:
-        return str(content_json).lower()
-    if isinstance(v, str):
-        return v.lower()
-    if isinstance(v, dict):
-        for k in ("text", "content", "message", "body"):
-            if k in v and isinstance(v[k], str):
-                return v[k].lower()
-        return json.dumps(v).lower()
-    if isinstance(v, list):
-        parts = []
-        for item in v:
-            if isinstance(item, str):
-                parts.append(item)
-            elif isinstance(item, dict):
-                t = item.get("text")
-                if isinstance(t, str):
-                    parts.append(t)
-        return " ".join(parts).lower()
-    return str(v).lower()
-
-
-def classify_thought(content_json):
-    s = _content_to_text(content_json)
-    if not s:
-        return "other"
-    plan_score = sum(1 for kw in _PLANNING_KW if kw in s)
-    refl_score = sum(1 for kw in _REFLEXIVE_KW if kw in s)
-    if refl_score > plan_score:
-        return "reflexive"
-    if plan_score > 0:
-        return "planning"
-    return "other"
+    content_json — проекция jsonb (`content::text`). Текст извлекается
+    `_extract_text` (только текстовые блоки; tool_use-only / не-текстовый
+    content → ""), затем `_strip_service_text` убирает служебные токены
+    (NO_REPLY / MEDIA:* / <unk> / <|...|>) в "" (→ Empty, не Other), и
+    `classify_thought` возвращает тип: Reflecting, Planning, Reasoning,
+    Verification, Completion, Other либо Empty. Своих keywords у графа нет —
+    чтобы признаки совпадали с thoughts_with_taxonomy.csv.
+    """
+    text = _strip_service_text(_extract_text(content_json))
+    return classify_thought(text)["thought_type"]
 
 
 # ─── v4: XEPV-последовательности (point 1) ───
@@ -525,7 +496,7 @@ def build_graph(action_rows, full_rows=None, include_thoughts=False):
     if full_rows:
         seen_user, seen_assistant = set(), set()
         n_user, n_assist = 0, 0
-        n_plan, n_refl, n_oth = 0, 0, 0
+        n_plan = n_refl = n_reason = n_verif = n_comp = n_oth = 0
         for r in full_rows:
             role = r["role"]
             ch = hashlib.md5(str(r["content_json"]).encode()).hexdigest()
@@ -539,22 +510,34 @@ def build_graph(action_rows, full_rows=None, include_thoughts=False):
                 if h not in seen_assistant:
                     seen_assistant.add(h)
                     n_assist += 1
-                    tt = classify_thought(r["content_json"])
-                    if tt == "planning":
+                    # тип — через taxonomy.py; Empty (служебный токен NO_REPLY/MEDIA
+                    # или tool_use-only) мыслью не считается и в счётчики не входит
+                    tt = _thought_type_of(r["content_json"])
+                    if tt == "Planning":
                         n_plan += 1
-                    elif tt == "reflexive":
+                    elif tt == "Reflecting":
                         n_refl += 1
-                    else:
+                    elif tt == "Reasoning":
+                        n_reason += 1
+                    elif tt == "Verification":
+                        n_verif += 1
+                    elif tt == "Completion":
+                        n_comp += 1
+                    elif tt == "Other":
                         n_oth += 1
         g.graph["n_user_messages"] = n_user
         g.graph["n_assistant_messages"] = n_assist
         g.graph["n_planning_thoughts"] = n_plan
         g.graph["n_reflexive_thoughts"] = n_refl
+        g.graph["n_reasoning_thoughts"] = n_reason
+        g.graph["n_verification_thoughts"] = n_verif
+        g.graph["n_completion_thoughts"] = n_comp
         g.graph["n_other_thoughts"] = n_oth
     else:
         for k in ("n_user_messages", "n_assistant_messages",
                   "n_planning_thoughts", "n_reflexive_thoughts",
-                  "n_other_thoughts"):
+                  "n_reasoning_thoughts", "n_verification_thoughts",
+                  "n_completion_thoughts", "n_other_thoughts"):
             g.graph[k] = None
 
     return g
@@ -575,6 +558,15 @@ def _longest_path_edges(dg):
             if dist[u] + 1 > dist[v]:
                 dist[v] = dist[u] + 1
     return max(dist.values()) if dist else 0
+
+
+def _frac_thoughts(g, key):
+    """Доля мыслей типа key от всех реплик ассистента (n_assistant_messages)."""
+    n = g.graph.get("n_assistant_messages")
+    v = g.graph.get(key)
+    if not n or v is None:
+        return None
+    return v / n
 
 
 def extract_metrics(g, chain, has_full=False):
@@ -729,11 +721,14 @@ def extract_metrics(g, chain, has_full=False):
         "n_assistant_messages": g.graph.get("n_assistant_messages"),
         "n_planning_thoughts": g.graph.get("n_planning_thoughts"),
         "n_reflexive_thoughts": g.graph.get("n_reflexive_thoughts"),
+        "n_reasoning_thoughts": g.graph.get("n_reasoning_thoughts"),
+        "n_verification_thoughts": g.graph.get("n_verification_thoughts"),
+        "n_completion_thoughts": g.graph.get("n_completion_thoughts"),
         "n_other_thoughts": g.graph.get("n_other_thoughts"),
-        "frac_planning_thoughts": (
-            g.graph["n_planning_thoughts"] / g.graph["n_assistant_messages"]
-            if g.graph.get("n_assistant_messages") else None
-        ),
+        "frac_planning_thoughts": _frac_thoughts(g, "n_planning_thoughts"),
+        "frac_reasoning_thoughts": _frac_thoughts(g, "n_reasoning_thoughts"),
+        "frac_verification_thoughts": _frac_thoughts(g, "n_verification_thoughts"),
+        "frac_completion_thoughts": _frac_thoughts(g, "n_completion_thoughts"),
         "expected_step_count": chain["expected_step_count"],
         "completed_step_count": chain["completed_step_count"],
         "chain_completed_fraction": chain["chain_completed_fraction"],

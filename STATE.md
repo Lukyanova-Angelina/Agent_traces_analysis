@@ -1,12 +1,36 @@
 # STATE
 
 ## Фаза
-3.1b — финальный фикс Empty-токенов (служебные NO_REPLY / MEDIA:* / битые <unk>, <|...|> → Empty; отказы модели остаются Other)
+3.2 — синхронизация графа с новой таксономией мыслей (единый источник taxonomy.py; 6 типов + Empty)
 
 ## Статус
 completed
 
 ## Что сделано
+### Фаза 3.2 (граф ↔ таксономия мыслей) — 2026-12-04
+- **Единый источник истины.** `graphectory_pipeline.py` импортирует из `taxonomy.py`
+  `_extract_text`, `_strip_service_text`, `classify_thought` (через
+  `sys.path.insert(0, str(Path(__file__).resolve().parent))`, `# noqa: E402`). Свои
+  `_PLANNING_KW`/`_REFLEXIVE_KW`/`_content_to_text`/локальный `classify_thought` удалены; вместо них
+  `_thought_type_of(content_json)` = `classify_thought(_strip_service_text(_extract_text(content_json)))["thought_type"]`.
+- **Новые признаки графа** (в `FIELDS` и `extract_metrics`, хелпер `_frac_thoughts`):
+  `n_reasoning_thoughts`, `n_verification_thoughts`, `n_completion_thoughts` (+ доли
+  `frac_reasoning_thoughts`, `frac_verification_thoughts`, `frac_completion_thoughts`).
+  Существующие `n_planning_thoughts`, `n_reflexive_thoughts` (`Reflecting`), `n_other_thoughts`,
+  `frac_planning_thoughts` оставлены.
+- **Служебные токены.** При извлечении текста в графе (`content → text`) применяется
+  `_strip_service_text`: `NO_REPLY`/`MEDIA:*`/`<unk>`/`<|...|>` → `Empty`, `tool_use`-only → `Empty`;
+  `Empty` мыслью не считается и не входит ни в один счётчик (доли считаются от `n_assistant_messages`).
+- **Проверка in-memory (без БД).** По `thoughts_with_taxonomy.csv` (12436 строк): попытка opencode
+  `5b3e8cec-59c0-5f83-a09f-43e7c86df5f5` (Completion=5, Verification=2 после дедупа) → граф
+  `n_completion_thoughts=5`, `n_verification_thoughts=2`, совпадает с CSV после дедупа по
+  `(step_attempt_id, content)`. `n_completion_thoughts > 0` — OK.
+- `python -m py_compile src/agent_traces/graphectory_pipeline.py` → **OK**; обе формы запуска
+  (`python src/agent_traces/graphectory_pipeline.py --help` и из каталога модуля) — EXIT=0.
+  БД/полный прогон не запускались, коммита нет.
+- **README_graphtectory.md** — раздел «Мысли ассистента» переписан (новые категории, единый источник
+  `taxonomy.py`, `Empty`-токены, доли от `n_assistant_messages`); ограничение №5 обновлено.
+
 ### Фаза 3.1b (Empty-токены) — 2026-12-03
 - **Решение по остаткам `Other`** (из отчёта 3.1): `NO_REPLY` → `Empty`; `MEDIA:*` → `Empty`;
   битые `<unk>` / `<|...|>` → `Empty`. Тексты-отказы модели («I cannot help», «don't have access»,
@@ -81,6 +105,11 @@ completed
 - `python -m py_compile` по всем трём файлам + `experiments/00_explore.py` — **OK**. Коммит НЕ делался.
 
 ## Ключевые решения
+- **Фаза 3.2: граф и таксономия — один источник (`taxonomy.py`).** Дублирующие ключевые слова
+  мыслей в `graphectory_pipeline.py` удалены; тип мысли считается импортированными
+  `_extract_text`/`_strip_service_text`/`classify_thought`, поэтому `n_*_thoughts` в графе
+  согласованы с `thoughts_with_taxonomy.csv`. `frac_*_thoughts` — от `n_assistant_messages`
+  (та же база, что у `frac_planning_thoughts`); `Empty` никуда не входит.
 - **Фаза 3.1b: служебные токены → `Empty`, отказы → `Other`.** `NO_REPLY` / `MEDIA:*` / `<unk>` /
   `<|...|>` — это не мысли модели (маркер отсутствия ответа, вложения, битые токены) →
   `_strip_service_text` возвращает `""` (→ `Empty`). Тексты-отказы («I cannot help…») — реальные
@@ -121,12 +150,14 @@ completed
 - Колонка-ковариата `is_canary` в `chain_features.csv` пока не добавлена — шаг фазы 4.
 
 ## Что дальше (следующая фаза)
-- **Повторный прогон мыслей — пользователем** (новым чатом, после его команды):
-  `python taxonomy.py --mode thoughts` по `EXTRACTION_INSTRUCTIONS.md` → новый
-  `thoughts_with_taxonomy.csv` с типами `Completion`/`Verification`, переклеенными текстами
-  и отсечёнными служебными токенами (`NO_REPLY`/`MEDIA:`/`<unk>` → `Empty`, ожидаемо −272 строки
-  из `Other`); затем анализ `Other` «до/после» и сверка с оценками (opencode Other ≈ 17%).
-- После прогона — **фаза 4**: сборка/запуск baseline из `BASELINE_PLAN.md`. В этом чате не начинать.
+- **Пользователь перезапускает graphectory** (новым чатом, после его команды):
+  1. `python src/agent_traces/graphectory_pipeline.py --dry-run` (сколько попыток будет обработано),
+  2. `python src/agent_traces/graphectory_pipeline.py --limit 20` (проверка признаков мыслей),
+  3. полный прогон → новый `chain_features.csv` с `n_reasoning/verification/completion_thoughts`.
+  Ожидаемо: `n_completion_thoughts`/`n_verification_thoughts` > 0 (раньше Completion=3678 /
+  Verification=1974 из CSV уходили в `n_other_thoughts`).
+- После прогона — **фаза 4**: сборка/запуск baseline из `BASELINE_PLAN.md`
+  (в т.ч. добавить колонку-ковариату `is_canary`). В этом чате не начинать.
 
 ## Артефакты
 - AUDIT_REPORT.md — разделы 3–5 (карта, согласованность, диагностика Other).
