@@ -20,6 +20,9 @@ dependencies = [
     "networkx>=3.2",       # ← добавить
     "psycopg2-binary>=2.9",
 ]
+[tool.uv]
+package = false
+
 [dependency-groups]
 dev = [
     "ruff>=0.3.0",

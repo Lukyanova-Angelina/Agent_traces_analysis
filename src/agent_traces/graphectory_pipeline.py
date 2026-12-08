@@ -37,7 +37,10 @@ from sqlalchemy import create_engine, text
 # графа и thoughts_with_taxonomy.csv не расходились: 6 типов (Reflecting,
 # Planning, Reasoning, Verification, Completion, Other) + служебный Empty.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from taxonomy import _extract_text, _strip_service_text, classify_thought  # noqa: E402
+from taxonomy import (  # noqa: E402
+    _extract_text, _strip_service_text, classify_thought,
+    is_meaningful_text, canon_content_for_hash, dedup_thoughts,
+)
 
 
 load_dotenv()
@@ -125,6 +128,14 @@ FULL_SQL_TEMPLATE = """
     WHERE role IN ('tool', 'assistant', 'user')   -- ← добавили 'user'
       AND chain_attempt_id IN (/*IDS*/)
 """
+
+
+# ─── диагностика пропущенных цепочек (не глотать исключения молча) ───
+# Одна строка на исключение при обработке цепочки; файл перезаписывается каждый
+# прогон (не append), чтобы между запусками не копился мусор.
+SKIP_FIELDS = ["chain_attempt_id", "error_type", "error_message", "occurred_at"]
+DEFAULT_SKIPS_OUT = "data/processed/graph_skips.csv"
+SKIP_REASONS_TOP = 5
 
 
 def build_in_sql_literal(base_sql: str, id_list: list[str]) -> str:
@@ -309,8 +320,17 @@ def _thought_type_of(content_json):
     `classify_thought` возвращает тип: Reflecting, Planning, Reasoning,
     Verification, Completion, Other либо Empty. Своих keywords у графа нет —
     чтобы признаки совпадали с thoughts_with_taxonomy.csv.
+
+    Пустые и короткие (<6 символов после strip()) и служебные тексты → "Empty":
+    так же, как taxonomy.run_thoughts_pipeline отсекает их ДО классификации через
+    единую is_meaningful_text (один порог и один набор служебных токенов на граф
+    и taxonomy). Без этого `classify_thought("...")` вернул бы "Other" и служебные
+    пустышки раздували бы n_other_thoughts.
     """
     text = _strip_service_text(_extract_text(content_json))
+    if not is_meaningful_text(text):
+        return "Empty"
+    # внутренняя защита classify_thought остаётся: пустая/короткая строка → Empty
     return classify_thought(text)["thought_type"]
 
 
@@ -492,39 +512,36 @@ def build_graph(action_rows, full_rows=None, include_thoughts=False):
                 break
 
         # ─── v4: component schema (роли + классификация мыслей) ───
-    import hashlib
     if full_rows:
-        seen_user, seen_assistant = set(), set()
-        n_user, n_assist = 0, 0
+        # Дедуп мыслей — единый хелпер taxonomy.dedup_thoughts (как в taxonomy.py):
+        # ключ (chain_attempt_id, step_attempt_id, md5(canon_content_for_hash(content))),
+        # приоритет потока native > tool_trace > bridge. Проекцию content::text
+        # (content_json) переименовываем в content, чтобы хелпер был общим.
+        rows_df = pd.DataFrame(full_rows).rename(columns={"content_json": "content"})
+        rows_df = dedup_thoughts(rows_df, role="assistant")
+        # Дедуп user-сообщений тем же ключом (роль user) — прежнее поведение n_user.
+        rows_df = dedup_thoughts(rows_df, role="user")
+        n_user = int((rows_df["role"] == "user").sum())
+        thoughts = rows_df[rows_df["role"] == "assistant"]
+        n_assist = int(len(thoughts))
         n_plan = n_refl = n_reason = n_verif = n_comp = n_oth = 0
-        for r in full_rows:
-            role = r["role"]
-            ch = hashlib.md5(str(r["content_json"]).encode()).hexdigest()
-            if role == "user":
-                h = (r["step_attempt_id"], ch)
-                if h not in seen_user:
-                    seen_user.add(h)
-                    n_user += 1
-            elif role == "assistant":
-                h = (r["step_attempt_id"], ch)
-                if h not in seen_assistant:
-                    seen_assistant.add(h)
-                    n_assist += 1
-                    # тип — через taxonomy.py; Empty (служебный токен NO_REPLY/MEDIA
-                    # или tool_use-only) мыслью не считается и в счётчики не входит
-                    tt = _thought_type_of(r["content_json"])
-                    if tt == "Planning":
-                        n_plan += 1
-                    elif tt == "Reflecting":
-                        n_refl += 1
-                    elif tt == "Reasoning":
-                        n_reason += 1
-                    elif tt == "Verification":
-                        n_verif += 1
-                    elif tt == "Completion":
-                        n_comp += 1
-                    elif tt == "Other":
-                        n_oth += 1
+        for _, r in thoughts.iterrows():
+            # тип — через taxonomy.py; Empty (пустой/короткий текст <6 симв.,
+            # служебный токен NO_REPLY/MEDIA или tool_use-only) мыслью не
+            # считается и ни в один из n_*_thoughts не входит
+            tt = _thought_type_of(r["content"])
+            if tt == "Planning":
+                n_plan += 1
+            elif tt == "Reflecting":
+                n_refl += 1
+            elif tt == "Reasoning":
+                n_reason += 1
+            elif tt == "Verification":
+                n_verif += 1
+            elif tt == "Completion":
+                n_comp += 1
+            elif tt == "Other":
+                n_oth += 1
         g.graph["n_user_messages"] = n_user
         g.graph["n_assistant_messages"] = n_assist
         g.graph["n_planning_thoughts"] = n_plan
@@ -792,6 +809,21 @@ def open_writer(out_path, fresh):
     return f, w
 
 
+def open_skips_writer(path):
+    """Открывает CSV пропусков на ПЕРЕЗАПИСЬ (не append) и сразу пишет заголовок.
+
+    Перезапись гарантирует, что мусор не копится между прогонами. При нуле
+    пропусков файл всё равно создаётся (только с заголовком).
+    """
+    p = Path(path)
+    if p.parent and str(p.parent) not in ("", "."):
+        p.parent.mkdir(parents=True, exist_ok=True)
+    f = open(p, "w", newline="", encoding="utf-8")
+    w = csv.DictWriter(f, fieldnames=SKIP_FIELDS)
+    w.writeheader()
+    return f, w
+
+
 # ─── main ───
 def main():
     ap = argparse.ArgumentParser()
@@ -807,6 +839,8 @@ def main():
                     help="писать цепочки без actions (все граф-метрики = NA)")
     ap.add_argument("--chunk-chains", type=int, default=200)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--skips-out", default=DEFAULT_SKIPS_OUT,
+                    help="CSV пропущенных цепочек (перезаписывается каждый прогон)")
     args = ap.parse_args()
 
     if args.overwrite and Path(args.out).exists():
@@ -846,9 +880,13 @@ def main():
         print("[warn] --thoughts ignored (needs --full)", file=sys.stderr)
 
     f, writer = open_writer(args.out, fresh=fresh)
+    # Файл пропусков: перезаписываем, заголовок пишется всегда (в т.ч. при 0 пропусков).
+    skip_f, skip_writer = open_skips_writer(args.skips_out)
     t0 = time.time()
     n_done = 0
     n_empty = 0
+    n_skipped = 0
+    skip_reasons = Counter()
 
     all_chains = chains_df.to_dict("records")
     try:
@@ -897,6 +935,16 @@ def main():
                     writer.writerow(extract_metrics(g, chain, has_full=use_full))
                     n_done += 1
                 except Exception as e:
+                    # Не пропускаем молча: пишем причину в graph_skips.csv и
+                    # продолжаем с остальными цепочками (одна ошибка не роняет прогон).
+                    n_skipped += 1
+                    skip_reasons[type(e).__name__] += 1
+                    skip_writer.writerow({
+                        "chain_attempt_id": cid,
+                        "error_type": type(e).__name__,
+                        "error_message": str(e),
+                        "occurred_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                    })
                     print(f"[skip {cid}] {type(e).__name__}: {e}", file=sys.stderr)
 
             f.flush()
@@ -913,8 +961,22 @@ def main():
             f.close()
         except Exception:
             pass
+        try:
+            skip_f.flush()
+            skip_f.close()
+        except Exception:
+            pass
         engine.dispose()
 
+    # Сводка по пропускам: сколько цепочек на входе, сколько записано/пропущено и
+    # top-5 причин (по error_type). Пропущенные цепочки в chain_features.csv НЕ
+    # попадают (прежнее поведение), но теперь видны в graph_skips.csv.
+    top_reasons = skip_reasons.most_common(SKIP_REASONS_TOP)
+    print(
+        f"[skips] total_chains_in={len(all_chains)}, written={n_done}, "
+        f"skipped={n_skipped}, empty={n_empty}, skip_reasons={top_reasons} "
+        f"→ {args.skips_out}"
+    )
     print(f"[done] {n_done} chains + {n_empty} empty → {args.out}")
 
 

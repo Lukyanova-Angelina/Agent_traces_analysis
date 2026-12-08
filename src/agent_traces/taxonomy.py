@@ -7,6 +7,7 @@ thoughts (rule-based из v_agent_trace_full), both.
 Источники: Act-ONOMY (arXiv, SophiaGao/Act-ONOMY); CoALA (Sumers et al. 2023).
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -660,6 +661,27 @@ _BROKEN_TOKEN_RE = re.compile(r"<unk>|<\|[^|>]*\|>")
 _SERVICE_FILLER_RE = re.compile(r"[\s,.;:!?_\-]+")
 
 
+def _is_service_only(stripped):
+    """
+    True, если после strip() строка состоит только из служебных токенов
+    (NO_REPLY, MEDIA:*, <unk>, <|...|>). Логика вынесена из _strip_service_text,
+    чтобы is_meaningful_text и _strip_service_text не разъезжались.
+    """
+    # 1. Одиночный маркер NO_REPLY (в т.ч. "NO_REPLY\n" → после strip() "NO_REPLY").
+    if stripped == "NO_REPLY":
+        return True
+
+    # 2. Только вложения MEDIA:<файл> — не рассуждение.
+    if "MEDIA:" in stripped and not _MEDIA_TOKEN_RE.sub("", stripped).strip():
+        return True
+
+    # 3. Только битые токены <unk> / <|...|> (между ними допустимы пробелы/пунктуация).
+    if ("<unk>" in stripped or "<|" in stripped) and not _SERVICE_FILLER_RE.sub("", _BROKEN_TOKEN_RE.sub("", stripped)):
+        return True
+
+    return False
+
+
 def _strip_service_text(text):
     """
     Отбрасывает служебные «мысли» в "" (→ Empty, не Other):
@@ -668,27 +690,97 @@ def _strip_service_text(text):
     - строку только из битых токенов <unk> / <|...|> (без содержательной части).
     «Содержательная часть» остаётся неприкосновенной: если кроме служебного токена
     есть обычный текст, функция возвращает исходный text без изменений.
-    Не-string и пустая строка возвращаются как есть.
+    Не-string и пустая строка возвращаются как есть. Проверка «служебности» живёт
+    в _is_service_only — единый источник правды вместе с is_meaningful_text.
     """
     if not isinstance(text, str):
         return text
     s = text.strip()
     if not s:
         return text
-
-    # 1. Одиночный маркер NO_REPLY (в т.ч. "NO_REPLY\n").
-    if s == "NO_REPLY":
+    if _is_service_only(s):
         return ""
-
-    # 2. Только вложения MEDIA:<файл> — не рассуждение.
-    if "MEDIA:" in s and not _MEDIA_TOKEN_RE.sub("", s).strip():
-        return ""
-
-    # 3. Только битые токены <unk> / <|...|> (между ними допустимы пробелы/пунктуация).
-    if ("<unk>" in s or "<|" in s) and not _SERVICE_FILLER_RE.sub("", _BROKEN_TOKEN_RE.sub("", s)):
-        return ""
-
     return text
+
+
+def is_meaningful_text(text):
+    """True, если текст не пустой, не служебный и после strip() длиннее 5 символов."""
+    if not isinstance(text, str):
+        return False
+    stripped = text.strip()
+    return len(stripped) > 5 and not _is_service_only(stripped)
+
+
+# Приоритет источников мыслей: native — достовернее, bridge — резервный.
+_THOUGHT_STREAM_PRIO = {"native": 0, "tool_trace": 1, "bridge": 2}
+
+
+def canon_content_for_hash(content):
+    """
+    Каноническое строковое представление content для хэширования.
+    dict/list → json.dumps(sort_keys=True, ensure_ascii=False);
+    str → как есть; None → "None"; прочее → str(content).
+
+    Зачем: taxonomy читает f.content как jsonb (Python dict/list через psycopg2), а
+    graphectory_pipeline читает content::text (строка). Без канонизации
+    md5({"text": "abc"}) != md5('{"text": "abc"}') и одинаковое сообщение из двух
+    источников получает разный хэш — дедуп не срабатывает.
+
+    Ограничение (не «чиним» молча): для str канонизация не выполняется — строка
+    возвращается как есть. Поэтому хэши совпадут только если JSON-проекция из БД
+    отформатирована так же, как json.dumps (напр. пробел после ':' и после ',').
+    Если проекция приходит с другим форматированием — хэши разойдутся, и это
+    документируется здесь, а не молча исправляется.
+    """
+    if content is None:
+        return "None"
+    if isinstance(content, (dict, list)):
+        return json.dumps(content, sort_keys=True, ensure_ascii=False)
+    return str(content)
+
+
+def dedup_thoughts(df, role="assistant"):
+    """
+    Убирает дубли мыслей. Ключ —
+    (chain_attempt_id, step_attempt_id, md5(canon_content_for_hash(content))).
+    При совпадении ключа оставляет строку с приоритетом потока
+    native > tool_trace > bridge > прочие.
+
+    Ключ по хэшу контента (а не по event_order) ловит одинаковый текст в разных
+    потоках (дедуп) и НЕ схлопывает разные тексты на одном event_order.
+    Стабильная сортировка: (приоритет потока, event_order, исходный индекс строки)
+    — детерминизм при равном приоритете.
+
+    Если задан ``role`` и колонка ``role`` есть во входе, дедуплицируются только
+    строки этой роли; остальные строки сохраняются без изменений (нужно графу,
+    который считает user/tool-события из той же таблицы).
+    """
+    if df is None or len(df) == 0:
+        return df
+    out = df.copy()
+    out["_prio"] = (
+        out["stream_kind"].map(_THOUGHT_STREAM_PRIO).fillna(99)
+        if "stream_kind" in out.columns else 99
+    )
+    out["_thash"] = out["content"].apply(
+        lambda c: hashlib.md5(canon_content_for_hash(c).encode("utf-8")).hexdigest()
+    )
+    out["_ord"] = range(len(out))
+    sort_cols = ["_prio"]
+    if "event_order" in out.columns:
+        sort_cols.append("event_order")
+    sort_cols.append("_ord")
+    out = out.sort_values(sort_cols, kind="mergesort")
+
+    subset = ["chain_attempt_id", "step_attempt_id", "_thash"]
+    if role is not None and "role" in out.columns:
+        is_role = out["role"] == role
+        kept = out[is_role].drop_duplicates(subset=subset, keep="first")
+        other = out[~is_role]
+        out = pd.concat([kept, other], axis=0).sort_values("_ord", kind="mergesort")
+    else:
+        out = out.drop_duplicates(subset=subset, keep="first")
+    return out.drop(columns=["_prio", "_thash", "_ord"]).reset_index(drop=True)
 
 
 def run_actions_pipeline():
@@ -811,8 +903,9 @@ def run_thoughts_pipeline():
     Читает v_agent_trace_full (role='assistant'), извлекает текст из jsonb-поля
     content и классифицирует мысли rule-based. Сохраняет thoughts_with_taxonomy.csv.
 
-    Дедупликация по (chain_attempt_id, step_attempt_id, event_order, role) с
-    приоритетом stream_kind native > tool_trace > bridge: разные потоки могут
+    Дедупликация — единым хелпером dedup_thoughts (ключ
+    (chain_attempt_id, step_attempt_id, md5(canon_content_for_hash(content))) с
+    приоритетом stream_kind native > tool_trace > bridge): разные потоки могут
     дублировать одну историю. is_canary НЕ фильтруем (равномерно по харнесам, идёт
     ковариатой); берутся только попытки с valid_for_scoring IS TRUE.
     """
@@ -848,22 +941,20 @@ def run_thoughts_pipeline():
         print("\n⚠️ НЕТ мыслей в v_agent_trace_full (role='assistant' пуст).")
         return
 
-    # Приоритет источников: native — достовернее, bridge — резервный
-    prio = {"native": 0, "tool_trace": 1, "bridge": 2}
-    df["_prio"] = df["stream_kind"].map(prio).fillna(99)
-    df = (df.sort_values("_prio")
-            .drop_duplicates(
-                subset=["chain_attempt_id", "step_attempt_id",
-                        "event_order", "role"],
-                keep="first")
-            .drop(columns=["_prio"]))
+    # Единый дедуп мыслей (см. dedup_thoughts / canon_content_for_hash):
+    # ключ (chain_attempt_id, step_attempt_id, md5(canon_content_for_hash(content))),
+    # приоритет потока native > tool_trace > bridge > прочие.
+    df = dedup_thoughts(df, role="assistant")
     print(f"После дедупликации: {len(df)}")
 
     print("Извлечение текста из content...")
     df["text"] = df["content"].apply(_extract_text)
     # Служебные токены (NO_REPLY / MEDIA:<файл> / <unk> / <|...|>) → "" (→ Empty, не Other).
     df["text"] = df["text"].apply(_strip_service_text)
-    df = df[df["text"].str.len() > 5].copy()
+    # Единый порог «осмысленности» (is_meaningful_text): непустой, не служебный,
+    # len(strip()) > 5. Раньше здесь был сырой df["text"].str.len() > 5 — теперь
+    # это одна функция, общая с графом (_thought_type_of).
+    df = df[df["text"].apply(is_meaningful_text)].copy()
     print(f"После отсечения пустых: {len(df)}")
 
     if df.empty:
