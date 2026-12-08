@@ -64,6 +64,49 @@ completed (code-only; артефакты не перегенерированы, 
   (LR + LightGBM) НЕ менялись.
 - Не коммитилось (коммит делает пользователь).
 
+### Фаза 5a (подготовка кода к parquet-pipeline) — 2026-12-09 — completed
+- **Зачем.** Источник переезжает с БД/CSV на parquet: `data_postgres/features_compact_all.parquet`
+  (17 857 × 20, action-only, `actions_json` до 226 МБ/строку) + отдельный thoughts-parquet.
+  Код готовился ЗАРАНЕЕ, полный прогон на 17 857 и обучение **НЕ выполнялись**, БД/`.env`
+  не читались, `actions_json` прочитан ≤ 5 строк (3), `features_baseline_4b.parquet` не тронут,
+  коммита нет.
+- **Recon `actions_json`** → `ACTIONS_JSON_SCHEMA.md`. Тип — `large_string` (JSON-список dict).
+  37 ключей уровня 1: `tool_name` (не `action`!), `arguments`, `trace_stream_id`, `event_id`
+  (**строка**, не int → `event_order` = позиционный индекс), `outcome`, `result_text_wire`
+  (не `result_text`), `step_attempt_id`, `tool_call_id` (+ `order`/`seq`/`global_order`/
+  `stream_sequence`, `action_block_index`, `agent_session_key`). Сопоставление полей — в отчёте.
+- **Новый модуль `src/agent_traces/parquet_source.py`:** `iter_parquet_rows` (батчи через
+  pyarrow, `row_groups`), `parse_actions_json` (str/list/dict/None → нормализованные dict'ы;
+  ошибка → `[]` + warn), `load_actions_df` (chunked, опц. `chain_ids` — читает только нужные
+  row group), `load_metadata_df` (без `actions_json`, `full_pass` → bool/None),
+  `load_thoughts_df` (переименование `content`→`content_json`, дефолты `role`/`stream_kind`/`step_index`).
+- **Адаптеры:**
+  - `taxonomy.run_actions_pipeline_from_df(actions_df, out_path)` (+ хелпер `_label_actions_df`);
+    SQL-путь `run_actions_pipeline` **не тронут**;
+  - `graphectory_pipeline.py`: флаги `--actions-from` / `--thoughts-from` / `--metadata-from` /
+    `--limit-chains`; `run_parquet_mode(args)` (SQL-путь main() не тронут); при отсутствии
+    `--thoughts-from` — **СТОП `exit 1`**;
+  - `build_features.py`: `--chain-features` (`--chains` — deprecated alias), `--metadata-from`
+    (dataset_task_id/is_canary из parquet), `to_bool` для `full_pass`, отчёт-строка
+    `harness=unknown: N (X%) — оставить как класс` и таблица покрытия `MODEL_FAMILY_RULES`.
+- **Тесты.** `tests/test_parquet_source.py` — **11 passed, 0 failed** (runner без pytest).
+  Smoke `parse_actions_json` на 3 реальных строках (1/20/2615) → DataFrame 2 636 × 13, непустые
+  `action`/`arguments`/`event_order`.
+- **Smoke parquet-CLI.** `graphectory_pipeline.py --actions-from --thoughts-from --metadata-from
+  --limit-chains 2` на микро-parquet → **2 chains × 72 колонки**, `n_thoughts=2`; STOP-гард
+  (`--actions-from` без `--thoughts-from`) → `exit 1`.
+- **Покрытие `MODEL_FAMILY_RULES`:** **21 из 24** (unknown: `google/gemini-2.5-flash-lite`,
+  `google/gemma-3-4b-it`, `openrouter/auto`; порог «>3» не превышен).
+- **Шаг 5 ВЫПОЛНЕН** на реальных данных: `--metadata-from features_compact_all.parquet
+  --thoughts-from features_thoughts.parquet --limit-chains 3` → **3 строки × 72 колонки**, 0
+  пропусков; real thoughts посчитаны (`direct_mcp` `n_thoughts=12`, `opencode` `n_thoughts=2`,
+  `openclaw` `0`). Thoughts-parquet докачан: **27 812 строк / 8 345 попыток**, `tool_call_id`
+  везде NULL → дефолт `role='assistant'` корректен. Действия — из byte-identical
+  `missing_parts/<id>.jsonl.gz` (лимит ≤5 строк `actions_json` соблюдён).
+- **Документы:** `PARQUET_PIPELINE.md` (входные форматы, команды, ограничения, проверка
+  `graph_skips.csv`), `ACTIONS_JSON_SCHEMA.md` (справочник по `actions_json`).
+- Не коммитилось (коммит делает пользователь).
+
 ### Фаза 4b (обучение baseline LR + LightGBM) — 2026-12-04 — VERIFIED
 - **Реализация — `src/agent_traces/train.py`** (каркас 4a расширен до обучения, НЕ заглушка). Для каждой
   цели: load-time фильтр → `StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42)`

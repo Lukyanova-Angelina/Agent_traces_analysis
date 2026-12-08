@@ -41,6 +41,10 @@ from taxonomy import (  # noqa: E402
     _extract_text, _strip_service_text, classify_thought,
     is_meaningful_text, canon_content_for_hash, dedup_thoughts,
 )
+# ─── фаза 5a: parquet-источники (actions/thoughts/metadata) ───
+from parquet_source import (  # noqa: E402
+    load_actions_df, load_metadata_df, load_thoughts_df,
+)
 
 
 load_dotenv()
@@ -824,6 +828,134 @@ def open_skips_writer(path):
     return f, w
 
 
+# ─── фаза 5a: parquet-режим ───
+def run_parquet_mode(args):
+    """Parquet-режим графа: actions/thoughts/metadata из parquet (без БД/.env).
+
+    Требуется ``--thoughts-from`` (иначе все ``n_*_thoughts`` = None — СТОП с
+    понятной ошибкой) и ``--metadata-from`` (chains_df). SQL-путь main() при этом
+    не выполняется.
+    """
+    if not args.thoughts_from:
+        print(
+            "[error] parquet-режим требует --thoughts-from <parquet>: без мыслей "
+            "все n_*_thoughts = None (features вырождаются). Задайте --thoughts-from "
+            "или уберите parquet-флаги.", file=sys.stderr,
+        )
+        sys.exit(1)
+    if not args.metadata_from:
+        print(
+            "[error] parquet-режим требует --metadata-from <parquet> (chains_df).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    if args.overwrite and Path(args.out).exists():
+        Path(args.out).unlink()
+    fresh = not Path(args.out).exists()
+
+    print(f"[parquet] metadata ← {args.metadata_from}")
+    chains_df = load_metadata_df(args.metadata_from)
+    chains_df["chain_attempt_id"] = chains_df["chain_attempt_id"].astype(str)
+    print(f"[parquet] chains: {len(chains_df)}")
+
+    if args.offset:
+        chains_df = chains_df.iloc[args.offset:]
+    limit = args.limit_chains if args.limit_chains else args.limit
+    if limit:
+        chains_df = chains_df.iloc[:limit]
+
+    if args.dry_run:
+        print(f"[dry-run] would process {len(chains_df)} chains")
+        return
+
+    done = load_done_ids(args.out) if args.resume else set()
+    chains_df = chains_df[~chains_df["chain_attempt_id"].isin(done)]
+    print(f"[resume] already done: {len(done)}, todo: {len(chains_df)}")
+    if chains_df.empty:
+        print("[done] nothing to do")
+        return
+
+    chain_ids = chains_df["chain_attempt_id"].tolist()
+
+    # Мысли обязательны → use_full всегда True; --no-full в parquet-режиме игнор.
+    use_full = True
+    include_thoughts = True
+    if args.no_full:
+        print("[warn] --no-full игнорируется в parquet-режиме (thoughts обязательны)",
+              file=sys.stderr)
+
+    print(f"[parquet] thoughts ← {args.thoughts_from}")
+    full_df = load_thoughts_df(args.thoughts_from, chain_ids=chain_ids)
+    if not full_df.empty:
+        full_df["chain_attempt_id"] = full_df["chain_attempt_id"].astype(str)
+    print(f"[parquet] full rows: {len(full_df)}")
+
+    print(f"[parquet] actions ← {args.actions_from}")
+    actions_df = load_actions_df(args.actions_from, chain_ids=chain_ids)
+    if not actions_df.empty:
+        actions_df["chain_attempt_id"] = actions_df["chain_attempt_id"].astype(str)
+    print(f"[parquet] actions: {len(actions_df)}")
+
+    a_by_chain = defaultdict(list)
+    for r in actions_df.to_dict("records"):
+        a_by_chain[r["chain_attempt_id"]].append(r)
+    f_by_chain = defaultdict(list)
+    for r in full_df.to_dict("records"):
+        f_by_chain[r["chain_attempt_id"]].append(r)
+
+    f, writer = open_writer(args.out, fresh=fresh)
+    skip_f, skip_writer = open_skips_writer(args.skips_out)
+    t0 = time.time()
+    n_done = n_empty = n_skipped = 0
+    skip_reasons = Counter()
+
+    try:
+        for chain in chains_df.to_dict("records"):
+            cid = chain["chain_attempt_id"]
+            a_rows = a_by_chain.get(cid, [])
+            if not a_rows:
+                if args.include_empty:
+                    writer.writerow(empty_metrics(chain))
+                    n_empty += 1
+                continue
+            f_rows = f_by_chain.get(cid, [])
+            try:
+                g = build_graph(a_rows, f_rows, include_thoughts=include_thoughts)
+                writer.writerow(extract_metrics(g, chain, has_full=use_full))
+                n_done += 1
+            except Exception as e:  # noqa: BLE001 - не роняем прогон
+                n_skipped += 1
+                skip_reasons[type(e).__name__] += 1
+                skip_writer.writerow({
+                    "chain_attempt_id": cid,
+                    "error_type": type(e).__name__,
+                    "error_message": str(e),
+                    "occurred_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                })
+                print(f"[skip {cid}] {type(e).__name__}: {e}", file=sys.stderr)
+    finally:
+        try:
+            f.flush()
+            f.close()
+        except Exception:
+            pass
+        try:
+            skip_f.flush()
+            skip_f.close()
+        except Exception:
+            pass
+
+    top_reasons = skip_reasons.most_common(SKIP_REASONS_TOP)
+    print(
+        f"[skips] total_chains_in={len(chains_df)}, written={n_done}, "
+        f"skipped={n_skipped}, empty={n_empty}, skip_reasons={top_reasons} "
+        f"→ {args.skips_out}"
+    )
+    print(f"[done] {n_done} chains + {n_empty} empty → {args.out} "
+          f"({time.time() - t0:.1f}s)")
+
+
 # ─── main ───
 def main():
     ap = argparse.ArgumentParser()
@@ -841,7 +973,21 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--skips-out", default=DEFAULT_SKIPS_OUT,
                     help="CSV пропущенных цепочек (перезаписывается каждый прогон)")
+    # ─── фаза 5a: parquet-источники ───
+    ap.add_argument("--actions-from", default=None,
+                    help="parquet с действиями (actions_json) вместо v_agent_trace_actions")
+    ap.add_argument("--thoughts-from", default=None,
+                    help="parquet с мыслями (full_rows) вместо v_agent_trace_full")
+    ap.add_argument("--metadata-from", default=None,
+                    help="parquet с метаданными (chains_df) вместо v_chain_attempts")
+    ap.add_argument("--limit-chains", type=int, default=None,
+                    help="ограничить число chains (smoke)")
     args = ap.parse_args()
+
+    # ─── фаза 5a: parquet-режим обходит SQL/БД целиком ───
+    if args.actions_from or args.thoughts_from or args.metadata_from:
+        run_parquet_mode(args)
+        return
 
     if args.overwrite and Path(args.out).exists():
         Path(args.out).unlink()

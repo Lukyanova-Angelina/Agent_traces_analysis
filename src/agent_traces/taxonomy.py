@@ -783,6 +783,64 @@ def dedup_thoughts(df, role="assistant"):
     return out.drop(columns=["_prio", "_thash", "_ord"]).reset_index(drop=True)
 
 
+def _label_actions_df(df):
+    """Размечает DataFrame действий: ``actonomy_legacy``/``actonomy``/``subaction``/``coala``.
+
+    Повторяет шаги разметки из :func:`run_actions_pipeline` (SQL-путь не меняется),
+    но принимает уже готовый DataFrame — источник может быть parquet
+    (см. ``parquet_source.load_actions_df``) или CSV. Требуется колонка ``action``;
+    ``arguments`` при отсутствии подставляется как ``None``.
+    """
+    df = df.copy()
+    if "action" not in df.columns:
+        raise ValueError("в DataFrame действий нет колонки 'action'")
+    if "arguments" not in df.columns:
+        df["arguments"] = None
+
+    df["actonomy_legacy"] = df.apply(
+        lambda r: get_actonomy(r["action"], r["arguments"]), axis=1
+    )
+    v2 = df.apply(
+        lambda r: get_actonomy_and_subaction(r["action"], r["arguments"]), axis=1
+    )
+    df["actonomy"] = [t[0] for t in v2]
+    df["subaction"] = [t[1] for t in v2]
+    df["coala"] = df.apply(
+        lambda r: get_coala(r["actonomy"], r["subaction"]), axis=1
+    )
+    return df
+
+
+def run_actions_pipeline_from_df(actions_df, out_path="actions_with_taxonomy.csv"):
+    """Тот же pipeline разметки, что :func:`run_actions_pipeline`, но для готового DataFrame.
+
+    Фаза 5a: источник — parquet (``parquet_source.load_actions_df``) вместо
+    ``v_agent_trace_actions``. Принимает DataFrame с колонками
+    ``chain_attempt_id, action, arguments, trace_stream_id, event_order,
+    action_status`` (лишние колонки сохраняются; ``step_attempt_id`` /
+    ``step_index`` / ``harness`` / ``model_identifier`` — опциональны).
+    Добавляет ``actonomy_legacy``, ``actonomy``, ``subaction``, ``coala`` и
+    пишет CSV в ``out_path``. SQL-путь :func:`run_actions_pipeline` НЕ затрагивается.
+
+    Возвращает размеченный DataFrame.
+    """
+    if actions_df is None or len(actions_df) == 0:
+        print("[run_actions_pipeline_from_df] пустой вход — нечего размечать")
+        return actions_df
+
+    df = _label_actions_df(actions_df)
+    df.to_csv(out_path, index=False, encoding="utf-8")
+    print(f"\n✅ (from_df) Сохранено в {out_path}")
+    print(f"   Колонок: {len(df.columns)}")
+    print(f"   Строк:   {len(df)}")
+    print("\n=== actonomy (новая, Act-ONOMY-совместимая) ===")
+    print(df["actonomy"].value_counts())
+    print("\n=== subaction (топ-20) ===")
+    print(df["subaction"].value_counts().head(20))
+    return df
+
+
+
 def run_actions_pipeline():
     """
     Читает v_agent_trace_actions, размечает действия и сохраняет

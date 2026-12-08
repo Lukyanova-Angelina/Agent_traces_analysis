@@ -33,6 +33,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+try:  # фаза 5a: метаданные из parquet (необязательно)
+    from parquet_source import load_metadata_df
+except ImportError:  # pragma: no cover - parquet_source лежит рядом
+    load_metadata_df = None
+
 KEY = "chain_attempt_id"
 # Метаданные, которые ставим в начало таблицы (если присутствуют во входе).
 META_COLS = [
@@ -157,6 +162,40 @@ def resolve_model_family(df: pd.DataFrame) -> tuple[pd.Series, dict]:
         "unresolved": {str(k): int(v) for k, v in unresolved.items()},
     }
     return family, stats
+
+
+_TRUE_STR = {"t", "true", "1", "yes", "y"}
+_FALSE_STR = {"f", "false", "0", "no", "n"}
+
+
+def to_bool(v):
+    """``'t'``/``'f'``/``True``/``False``/``None`` → ``bool``/``None`` (иначе ``None``)."""
+    if v is None:
+        return None
+    if isinstance(v, bool):
+        return v
+    s = str(v).strip().lower()
+    if s in _TRUE_STR:
+        return True
+    if s in _FALSE_STR:
+        return False
+    return None
+
+
+def model_family_coverage(identifiers) -> tuple[list[tuple[str, str, str]], int]:
+    """Покрытие ``MODEL_FAMILY_RULES``: список ``(identifier, family, source)``.
+
+    ``source`` = ``'rule'`` если regex разрешил ``model_identifier``, иначе
+    ``'unknown'`` (family = ``other``). Возвращает ``(rows, n_unknown)``.
+    """
+    uniq = pd.unique(pd.Series(list(identifiers)).dropna())
+    rows: list[tuple[str, str, str]] = []
+    for ident in uniq:
+        fam = classify_model_family(ident)
+        rows.append((str(ident), fam, "rule" if fam != "other" else "unknown"))
+    rows.sort(key=lambda t: t[0])
+    n_unknown = sum(1 for _, _, src in rows if src == "unknown")
+    return rows, n_unknown
 
 
 def load_table(path: Path) -> pd.DataFrame:
@@ -335,13 +374,19 @@ def main() -> None:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    ap.add_argument("--chains", default=DEFAULT_CHAINS, help="граф-признаки (chain_features.csv)")
+    ap.add_argument("--chains", default=None,
+                    help="[deprecated alias] граф-признаки (chain_features.csv)")
+    ap.add_argument("--chain-features", default=DEFAULT_CHAINS,
+                    help="граф-признаки (chain_features.csv)")
     ap.add_argument("--actions", default=DEFAULT_ACTIONS, help="действия + таксономия")
+    ap.add_argument("--metadata-from", default=None,
+                    help="parquet метаданных (dataset_task_id/is_canary/...) — приоритет над chain_features")
     ap.add_argument("--out", default=DEFAULT_OUT, help="куда писать features.parquet")
     ap.add_argument("--report", default=DEFAULT_REPORT, help="markdown-отчёт фазы 4a")
     a = ap.parse_args()
 
-    chains_path = _resolve(a.chains)
+    chains_arg = a.chains if a.chains is not None else a.chain_features
+    chains_path = _resolve(chains_arg)
     actions_path = _resolve(a.actions)
     out_path = _resolve(a.out)
     report_path = _resolve(a.report)
@@ -349,11 +394,40 @@ def main() -> None:
     chains = load_table(chains_path)
     actions = load_table(actions_path)
 
+    # ─── фаза 5a: метаданные из parquet (dataset_task_id/is_canary) ───
+    meta_stats = {"from": None, "merged_cols": []}
+    if a.metadata_from:
+        if load_metadata_df is None:
+            raise RuntimeError("parquet_source.load_metadata_df недоступен")
+        meta_path = _resolve(a.metadata_from)
+        meta = load_metadata_df(meta_path)
+        meta["chain_attempt_id"] = meta["chain_attempt_id"].astype(str)
+        meta_idx = meta.set_index("chain_attempt_id")
+        keys = chains[KEY].astype(str)
+        for col in ("dataset_task_id", "is_canary"):
+            if col in meta_idx.columns:
+                mapped = keys.map(meta_idx[col])
+                if col in chains.columns:
+                    chains[col] = mapped.where(mapped.notna(), chains[col])
+                else:
+                    chains[col] = mapped
+                meta_stats["merged_cols"].append(col)
+        meta_stats["from"] = str(a.metadata_from)
+
+    # ─── фаза 5a: full_pass 't'/'f' → bool ───
+    if "full_pass" in chains.columns:
+        chains["full_pass"] = chains["full_pass"].map(to_bool)
+
     report: list[str] = ["# PHASE 4a — подготовка данных (bundle-классификатор)", ""]
     report.append("## 1. Аудит входных CSV")
     report.append("")
-    report.append(f"- вход графа: `{a.chains}`")
+    report.append(f"- вход графа: `{chains_arg}`")
     report.append(f"- вход действий: `{a.actions}`")
+    if a.metadata_from:
+        report.append(
+            f"- метаданные из parquet: `{a.metadata_from}` "
+            f"(перезаписаны колонки: {meta_stats['merged_cols']})"
+        )
     report.append("")
     report += audit_table(
         chains,
@@ -392,6 +466,17 @@ def main() -> None:
             report.append(f"- `{c}` в CSV нет → **не выдумывается**, зафиксировано как gap.")
     report.append("")
 
+    # ─── фаза 5a: harness=unknown (НЕ фильтруем, оставляем как класс) ───
+    if "harness" in chains.columns:
+        n_total = len(chains)
+        n_unknown = int((chains["harness"].astype(str) == "unknown").sum())
+        pct = (100.0 * n_unknown / n_total) if n_total else 0.0
+        report.append(
+            f"- **harness=unknown:** {n_unknown} строк ({pct:.1f}% от всех) — "
+            "решение: **оставить как класс** (не фильтруем)."
+        )
+        report.append("")
+
     report.append("## 2. Сборка features")
     report.append("")
     features, agg_cols, family_stats = build_features(chains, actions)
@@ -424,6 +509,33 @@ def main() -> None:
             report.append(f"    - `{ident}`: {cnt}")
     else:
         report.append("- неразрешённых `model_identifier` нет (все разрезолвлены).")
+    report.append("")
+
+    report.append("### 2.2. Покрытие `MODEL_FAMILY_RULES`")
+    report.append("")
+    if "model_identifier" in chains.columns:
+        cov_rows, n_uncov = model_family_coverage(chains["model_identifier"])
+        n_cov = len(cov_rows) - n_uncov
+        report.append(
+            f"- всего `model_identifier`: **{len(cov_rows)}**; покрыты правилом: "
+            f"**{n_cov}**; `unknown` (regex не разрешил): **{n_uncov}**."
+        )
+        report.append("")
+        report.append("| model_identifier | model_family | source (rule/unknown) |")
+        report.append("|---|---|---|")
+        for ident, fam, src in cov_rows:
+            report.append(f"| `{ident}` | {fam} | {src} |")
+        report.append("")
+        if n_uncov > 3:
+            report.append(
+                f"- ⚠️ **`{n_uncov}` > 3 `unknown`** — расширить `MODEL_FAMILY_RULES`."
+            )
+        else:
+            report.append(
+                f"- ✅ `unknown`: {n_uncov} — порог предупреждения (>3) не превышен."
+            )
+    else:
+        report.append("- колонки `model_identifier` нет — покрытие не считается.")
     report.append("")
 
     report.append("## 3. Проверки features.parquet")
