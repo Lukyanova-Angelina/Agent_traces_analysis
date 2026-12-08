@@ -14,6 +14,14 @@ data/processed/*
 models/*
 !data/raw/.gitkeep
 
+# Phase 4b artifacts
+reports/4b/
+models/4b/
+
+# Baseline для сравнения (снимок ДО перезагрузки данных; см. STATE.md)
+reports/4b_baseline/
+models/4b_baseline/
+
 
 
 *diag.py
