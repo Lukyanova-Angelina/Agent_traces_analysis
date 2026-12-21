@@ -9,9 +9,9 @@
 % !TEX program = xelatex
 \documentclass[a4paper,14pt]{extarticle}
 \usepackage{fontspec}
-\setmainfont{TeX Gyre Termes}
-\setsansfont{TeX Gyre Heros}
-\setmonofont{TeX Gyre Cursor}
+\setmainfont{Liberation Serif}
+\setsansfont{Liberation Sans}
+\setmonofont{Liberation Mono}
 \usepackage{amsmath}
 \usepackage{amssymb}
 \usepackage[russian]{babel}
@@ -21,6 +21,10 @@
 \usepackage{tocloft}
 \usepackage{setspace}
 \usepackage{microtype}
+% Типографика: запас растяжимости + перенос после подчёркивания в \texttt
+% (русские паттерны переносов не предзагружены в формат; см. CHANGELOG, прогон 8).
+\emergencystretch=3em
+\renewcommand{\_}{\textunderscore\discretionary{}{}{}}
 \usepackage{enumitem}
 \usepackage{dsfont}
 \usepackage{float}

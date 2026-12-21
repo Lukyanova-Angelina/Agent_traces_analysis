@@ -1,0 +1,9 @@
+% ============================================================
+%  report_demo.tex — СБОРКА 2 (демонстрационная).
+%  Задаёт режим demo и подключает единый исходник report.tex.
+%  Метрики берутся из demo-ветки metrics.tex (см. ASSUMPTIONS.md).
+%  Компиляция:  latexmk -pdf report_demo.tex   (или pdflatex)
+%  Результат:   report_demo.pdf
+% ============================================================
+\def\BuildMode{demo}
+\input{report.tex}

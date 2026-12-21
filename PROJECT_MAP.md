@@ -51,12 +51,14 @@
 |---|---|---|---|
 | 1 | `src/agent_traces/taxonomy.py` | Разметка **действий** (Act-ONOMY: `actonomy`+`subaction`+`coala`) и **мыслей** ассистента (rule-based: Reflecting / Planning / Reasoning / Completion / Verification / Other / Empty) | `CSV/actions_with_taxonomy.csv`, `thoughts_with_taxonomy.csv` |
 | 2 | `src/agent_traces/graphectory_pipeline.py` | Граф на каждую попытку (`networkx.MultiDiGraph`); ~72 признака: размер/состав, статусы, повторы, структура, XEPV-группы, мысли, исход | `chain_features.csv` |
-| 3 | `src/agent_traces/build_features.py` | Единый датасет: граф + агрегаты таксономии + метка `bundle` (=`harness×model`), `model_family` | `data/processed/features.parquet` (4127×128) |
+| 3 | `src/agent_traces/build_features.py` | Единый датасет: граф + агрегаты таксономии + метка `bundle` (=`harness×model`), `model_family` | `data/processed/features.parquet` (4a: 4127×128; канон 4d — `features_v3.parquet` 7542×124) |
 | 4 | `src/agent_traces/train.py` | CV (`StratifiedGroupKFold`), LR + LightGBM, метрики / confusion / importance | `reports/4b/`, `models/4b/` |
 | доп | `src/agent_traces/cpa_full.py` | CPA-разметка эпизодов (пилот) | `cpa_*.csv` / `cpa_proposals.jsonl` |
 | доп | `src/agent_traces/parquet_source.py` | Слой чтения parquet вместо БД (фаза 5a) | — |
 
-**Результаты baseline (фаза 4b, macro-F1, LGBM):** `harness` ≈ **0.99**, `bundle` ≈ **0.93**, `model_family` ≈ **0.75**.
+> **Канон (актуально, прогон 4d):** `data/processed/features_v3.parquet` (7542 попытки, X = 124); честный групповой split по `dataset_task_id` (556 групп). macro-F1 (LGBM): `harness` **0.975**, `bundle` **0.918**, `model_family` **0.734**. Всё ниже с числами 4a/4b — история.
+
+**Результаты baseline (историческая фаза 4b, macro-F1, LGBM):** `harness` ≈ **0.99**, `bundle` ≈ **0.93**, `model_family` ≈ **0.75**.
 Главный разделяющий сигнал — **харнесс**; добавление модели внутри харнесса качество снижает.
 
 ---
@@ -79,6 +81,8 @@
 ---
 
 ## 4. Где я сейчас (текущая фаза)
+
+> ⚠️ **Исторический раздел (состояние на момент pre-5b).** Актуальный канон — прогон **4d** (см. §2); после этого прошли фазы 4c/4d/5a/5c/5d и шаг 5f (слайды/доки). Достоверные текущие числа — в `PHASE4D_REPORT.md` и `DOCS_Project/`.
 
 По `STATE.md`:
 
@@ -344,7 +348,7 @@ make install   # uv sync
 ### 6.7. Артефакты данных и моделей
 | Путь | Зачем нужен |
 |---|---|
-| `data/processed/features.parquet` | Итоговый датасет (4127×128) — вход `train.py`. |
+| `data/processed/features.parquet` | Датасет 4a (4127×128); канон — `features_v3.parquet` (7542×124) — вход `train.py`. |
 | `data/processed/features_baseline_4b.parquet` | Снимок-эталон для сравнения после перезагрузки. |
 | `data/processed/graph_skips.csv` | Диагностика пропущенных графом цепочек (создаётся при первом прогоне графа с `--skips-out`; сейчас файла нет). |
 | `data/raw/DATA_DICTIONARY.md` | **Словарь данных ATA PostgreSQL — источник истины по схеме.** |
@@ -389,8 +393,8 @@ make install   # uv sync
 | 2 — очистка/слияние | дек 3 | Удаление дублей (`extract_traces.py`, root `taxonomy.py`, …), слияние таксономий | `CLEANUP_PLAN.md`, `MERGE_PLAN.md` |
 | 3 / 3.1 / 3.1b | дек 3–4 | Фиксы мыслей: склейка блоков, категории `Completion`/`Verification`, служебные токены → `Empty`, отказы → `Other`, `confidence` | `PHASE3_REVIEW.md`, `EXTRACTION_INSTRUCTIONS.md` |
 | 3.2 / 3.2b | дек 4 | Граф и таксономия — один источник (`taxonomy.py`); фикс ложного `Other` в графе | — |
-| 4a | дек 4 | Сборка `features.parquet` (4127×128), верификация | `PHASE4A_REPORT.md`, `build_features.py` |
-| 4b | дек 4 | Обучение baseline LR + LightGBM (CV). Метрики: harness 0.99 / bundle 0.93 / model_family 0.75 | `PHASE4B_REPORT.md`, `train.py`, `reports/4b/` |
+| 4a | дек 4 | Сборка `features.parquet` (4127×128; канон — `features_v3.parquet` 7542×124), верификация | `PHASE4A_REPORT.md`, `build_features.py` |
+| 4b | дек 4 | Обучение baseline LR + LightGBM (CV). Метрики 4b: harness 0.99 / bundle 0.93 / model_family 0.75. **Канон — 4d:** harness 0.975 / bundle 0.918 / model_family 0.734 | `PHASE4B_REPORT.md`, `train.py`, `reports/4b/`, `reports/4d/` |
 | 5a | дек 9 | **Parquet-пайплайн**: код читает parquet вместо БД; новые `parquet_source.py`, флаги `--actions-from/--thoughts-from/--metadata-from` | `PARQUET_PIPELINE.md`, `ACTIONS_JSON_SCHEMA.md`, `RECON_features_compact_all.md` |
 | T1 / T1b | дек 9 | **Выгрузка мыслей v2**: расширены фильтры потоков (openclaw/GigaChat), исключены промт/логи | `THOUGHTS_V2_PLAN.md`, `download_thoughts_v2.py`, `merge_thoughts_v2.py` |
 | 5b-fix | дек 10 | Фильтр `valid_for_scoring` в parquet-режиме; выгрузка агрегатов ролей из **удалённой** БД; восстановление 4 колонок X | `download_roles_v2.py`, `roles_patch.py`, `postpatch_roles.py`, `graphectory_pipeline.py`, `merge_thoughts_v2.py` |

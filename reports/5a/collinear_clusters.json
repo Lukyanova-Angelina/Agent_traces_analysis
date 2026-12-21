@@ -1,0 +1,143 @@
+{
+  "threshold": 0.95,
+  "n_x": 124,
+  "n_pairs": 47,
+  "clusters": [
+    [
+      "graph_depth",
+      "n_actions",
+      "n_edges",
+      "n_nodes",
+      "xepv_len"
+    ],
+    [
+      "act_deciding_count",
+      "act_deciding_frac",
+      "subact_accepting_rejecting_count",
+      "subact_accepting_rejecting_frac"
+    ],
+    [
+      "act_evaluating_frac",
+      "frac_V",
+      "subact_against_goals_frac"
+    ],
+    [
+      "act_other_count",
+      "n_other_tools",
+      "subact_unknown_count"
+    ],
+    [
+      "n_execution_chains",
+      "n_objects_revisited",
+      "n_repeat_pairs"
+    ],
+    [
+      "chain_completed_fraction",
+      "completed_step_count",
+      "n_step_switches"
+    ],
+    [
+      "act_learning_count",
+      "subact_updating_reasoning_count"
+    ],
+    [
+      "act_learning_frac",
+      "subact_updating_reasoning_frac"
+    ],
+    [
+      "act_other_frac",
+      "subact_unknown_frac"
+    ],
+    [
+      "subact_formulating_workflows_count",
+      "subact_formulating_workflows_frac"
+    ],
+    [
+      "act_executing_count",
+      "subact_executing_plan_count"
+    ],
+    [
+      "act_planning_count",
+      "subact_decomposing_tasks_count"
+    ],
+    [
+      "act_evaluating_count",
+      "subact_against_goals_count"
+    ],
+    [
+      "act_grounding_count",
+      "subact_with_digital_environments_count"
+    ],
+    [
+      "subact_modifying_plans_count",
+      "subact_modifying_plans_frac"
+    ],
+    [
+      "act_retrieval_count",
+      "subact_from_local_corpus_count"
+    ],
+    [
+      "act_planning_frac",
+      "subact_decomposing_tasks_frac"
+    ],
+    [
+      "n_repeat_excess",
+      "n_same_object_edges"
+    ],
+    [
+      "n_assistant_messages",
+      "n_thoughts"
+    ],
+    [
+      "act_retrieval_frac",
+      "subact_from_local_corpus_frac"
+    ],
+    [
+      "longest_execution_chain",
+      "max_actions_per_object"
+    ],
+    [
+      "act_grounding_frac",
+      "subact_with_digital_environments_frac"
+    ],
+    [
+      "act_executing_frac",
+      "subact_executing_plan_frac"
+    ],
+    [
+      "act_memory_count",
+      "subact_storing_information_count"
+    ],
+    [
+      "subact_with_users_count",
+      "subact_with_users_frac"
+    ]
+  ],
+  "survivors_variant_A": {
+    "n_edges": "max 4d-LR 2.2232 (@model_family)",
+    "n_repeat_pairs": "max 4d-LR 1.4461 (@model_family)",
+    "max_actions_per_object": "4d-LGBM 829.2 vs 0 у longest_execution_chain",
+    "n_same_object_edges": "mean 4d-LR 1.121 > n_repeat_excess 0.859",
+    "n_step_switches": "mean 4d-LR 1.733 > completed_step_count 1.450",
+    "n_other_tools": "max 4d-LR 1.6048 (@harness)",
+    "n_assistant_messages": "mean 4d-LR 2.649 > n_thoughts 2.061",
+    "act_deciding_count": "count вместо frac: блок act_*_frac sum=1 разорван (важности 0/0)",
+    "act_evaluating_count": "act-уровень (важности 4d = 0/0)",
+    "act_executing_count": "act-уровень + 4d-LGBM 1023.8",
+    "act_grounding_count": "act-уровень + 4d-LGBM 403.0",
+    "act_learning_count": "act-уровень (важности 4d = 0/0)",
+    "act_memory_count": "act-уровень (важности 4d = 0/0)",
+    "act_planning_count": "act-уровень (важности 4d = 0/0)",
+    "act_retrieval_count": "act-уровень + 4d-LGBM 901.6",
+    "act_evaluating_frac": "act-уровень родительской таксономии (побитово == frac_V)",
+    "act_executing_frac": "act-уровень (4d-LR 1.7203 vs 1.7165)",
+    "act_grounding_frac": "act-уровень (4d-LR 1.006 vs 1.010)",
+    "act_learning_frac": "act-уровень (побитово == subact, важности 0)",
+    "act_other_frac": "act-уровень (побитово == subact, 4d-LR 1.468 у обоих)",
+    "act_planning_frac": "act-уровень (важности 4d = 0/0)",
+    "act_retrieval_frac": "act-уровень (4d-LR 1.1963 vs 1.1827)",
+    "subact_formulating_workflows_count": "count vs frac (важности 4d = 0/0)",
+    "subact_modifying_plans_count": "count vs frac (важности 4d = 0/0)",
+    "subact_with_users_count": "count vs frac (важности 4d = 0/0)"
+  }
+}

@@ -1,0 +1,11 @@
+# PHASE 5a — контроль защищённых артефактов (md5 до/после)
+snapshot_before=/tmp/p5a_md5_before.txt files=168
+diff before/after:
+  lines=0
+md5sum -c FAILED:
+0
+  status: 
+  OK — ни один из 168 защищённых файлов не изменён
+
+git: HEAD=a88468be branch=final-solution
+tracked modified: 0

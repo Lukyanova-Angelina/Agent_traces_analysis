@@ -52,3 +52,23 @@ data_postgres/sage.*
 DOCS_Project/example/
 DOCS_Project/slides/
 DOCS_Project/*.pdf
+
+# Разовый мусор в data_postgres/ (pid/rss/out, вставленные фрагменты psql, env-shim psql)
+data_postgres/*.pid
+data_postgres/*.rss
+data_postgres/*.start
+data_postgres/*.out
+data_postgres/*.logcd
+data_postgres/pg-*.pem
+data_postgres/-- *.sql
+data_postgres/SELECT *.sql
+data_postgres/ql "$CONN"*
+data_postgres/bin/
+
+# Сборочные артефакты LaTeX (не входят в поставку)
+DOCS_Project/*.aux
+DOCS_Project/*.out
+DOCS_Project/*.toc
+
+# Исторический baseline-прогон (не вход канона; см. DOCS_Project/ASSUMPTIONS.md)
+reports/baseline_full/
