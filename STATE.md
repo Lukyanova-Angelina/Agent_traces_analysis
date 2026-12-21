@@ -1,14 +1,147 @@
 # STATE
 
 ## Фаза
-Подготовка кода к перезагрузке данных (pre-load hardening) — ПОСЛЕ 4b, ДО нового прогона на
-обновлённой БД (~100 ГБ). Код правился и проверялся только на текущих данных; артефакты НЕ
-перегенерировались, модели НЕ обучались, БД/`.env` не читались.
+**pre-5b fixes (5b-fix)** — правки, делающие прогон 5b сравнимым с `baseline_4b`:
+(1) фильтр `valid_for_scoring` в parquet-режиме графа (`--no-filter-valid` + лог
+`17857 -> 9791`); (2) новый `data_postgres/download_roles_v2.py` — агрегаты ролей из
+**УДАЛЁННОЙ** БД; (3) восстановление 4 вырожденных колонок X (`n_results`,
+`n_user_messages`, `n_actions_without_result`, `frac_actions_without_result`) — флагом
+`--roles-from` в графе, standalone `data_postgres/postpatch_roles.py` и (диагностика) в
+`merge_thoughts_v2.py`. Предыдущая фаза — T1b (правка выгрузки мыслей v2, см. ниже).
 
 ## Статус
-completed (code-only; артефакты не перегенерированы, коммита нет)
+completed (code + smoke; БД/psql/tmux НЕ запускались; baseline_4b/артефакты НЕ менялись;
+коммита нет). Полный прогон (thoughts_v2 + roles_v2 → merge → 5b) запускает пользователь —
+см. `PROJECT_MAP.md` раздел 5.
 
 ## Что сделано
+### Фаза 5b-fix (pre-5b: фильтр `valid_for_scoring` + восстановление ролей) — 2026-12-10 — completed
+- **Причина.** В parquet-режиме 4 колонки X вырождались в константы, потому что граф получает
+  `full_rows` только из thoughts-parquet, где нет строк `role='tool'/'user'`:
+  `n_results` (baseline mean **27.70**) → 0; `n_user_messages` (**1.568**) → 0;
+  `n_actions_without_result` → = `n_actions`; `frac_actions_without_result` → **1.0**
+  (инвертированный смысл; baseline **0.029**). Это ломает сравнимость 5b с `baseline_4b`.
+- **Разведка (Задача 0, read-only).**
+  - **0.2 — `tool_call_id` в `actions_json` ЕСТЬ** (проверено на byte-identical
+    `missing_parts/<id>.jsonl.gz`; формат — CSV, первое поле = JSON). На 8 цепочках:
+    267/267 действий имеют непустой `tool_call_id`. ⇒ anti-join `n_actions_without_result`
+    делается **локально**, отдельная колонка `action_tool_call_ids` в `roles_v2` НЕ нужна.
+  - **0.3 — overlap:** `baseline_4b` (4 127) **полностью** входит в новые данные
+    (`chain_attempt_id` ∩ = **4 127 / 4 127**, «новых» 13 730). Т.е. расхождение чисел с
+    baseline (если будет) — НЕ из-за потери цепочек.
+  - **0.1 — схема удалённой БД:** MCP/psql недоступны агенту; `role/tool_call_id/stream_kind/
+    event_type/event_order` — по коду выгрузок; **СТОП-команда проверки схемы** вынесена в
+    `download_roles_v2.py` (docstring) и в отчёт — пользователь выполняет перед запуском.
+- **`graphectory_pipeline.py` (Task 1).** В `run_parquet_mode` добавлен фильтр (как в SQL-пути
+  `CHAIN_SQL`): `valid = valid_for_scoring.map(to_bool).fillna(False) & model_identifier.notna()
+  & harness.notna()`; лог `[parquet] valid_for_scoring filter: {before} -> {after}`; флаг
+  `--no-filter-valid` (default — фильтр **ВКЛ**). Импортирован `to_bool`. SQL-путь не тронут.
+  **На текущем `features_compact_all.parquet`: `17857 -> 9791`** (`valid_for_scoring`: `t`=9791,
+  `f`=6622, `nan`=1444; `unknown` harness 1441 — все non-valid → отсеиваются; after-harness:
+  openclaw 2591, opencode 2178, hermes 1882, ouroboros 1664, direct_mcp 1476). Граф `written`
+  = цепочки с действиями = **7 542** (у валідных `has_actions=True`). Пересчёт из чек-листа
+  `12604 -> ~7767`: 12 604 = все цепочки с действиями (без фильтра), ~7 767 ≈ валідные с
+  действиями (7 542) — см. отчёт.
+- **`data_postgres/download_roles_v2.py` (Task 2, новый).** Выгрузка агрегатов ролей из
+  **УДАЛЁННОЙ** БД (`DEFAULT_CONN` на `pg-ata.humaneconomy.ru`; пароль — `PGPASSWORD`, не
+  хранится). Список id — из `features_compact_all.parquet` (17 857). SQL: `count(*) FILTER
+  (WHERE role='tool')` → `n_results`, `count(*) FILTER (WHERE role='user')` → `n_user_messages`,
+  `array_agg(DISTINCT tool_call_id) FILTER (WHERE role='tool')` → `result_tool_call_ids`. Схема:
+  `chain_attempt_id, n_results, n_user_messages, result_tool_call_ids (list<string>)`. Батчи 500,
+  timeout 300s, рекурсивное деление батча при таймауте, resume (`roles_v2_done.txt`), ошибки
+  (`roles_v2_failed.txt`), один выход `roles_v2.parquet`. Смоук — `--limit 100`.
+- **`src/agent_traces/roles_patch.py` (Task 3A, новый).** Общий модуль восстановления:
+  `load_roles_df` (→ set[str]), `action_tool_call_ids_by_chain` (список, с повторами — как
+  `extract_metrics`), `load_action_tcids_from_parquet`, `restore_result_columns` (с ассертами
+  `≥0` и `frac ∈ [0,1]`), `patch_csv`. **Семантика 1:1 с `build_graph`**:
+  `n_actions_without_result` = число ДЕЙСТВИЙ с непустым `tool_call_id` вне
+  `result_tool_call_ids`; `frac = n_actions_without_result / max(n_actions, 1)`.
+- **`graphectory_pipeline.py --roles-from <parquet>` (Task 3A).** После прогона граф патчит свой
+  `chain_features.csv`: читает роли + anti-join по уже загруженным `actions_df` (без повторного
+  чтения parquet). Так 4 колонки сразу корректны в граф-выходе → попадают в `features.parquet`
+  через `build_features.py --chain-features`.
+- **`data_postgres/postpatch_roles.py` (Task 3A, новый).** Патч **готового** `chain_features.csv`
+  без перегона графа (`--chain-features`, `--roles-from`, `--actions-from`).
+- **`merge_thoughts_v2.py --roles-from` (Task 3C, диагностика).** Wide-merge
+  (`features_compact_with_thoughts_v2.parquet`) дополнительно получает 4 восстановленные колонки
+  (для диагностики; в финальный датасет идут через Шаг 5 графа, не отсюда).
+- **Проверка (без БД).** `py_compile` 5 файлов — OK. Смоук `/tmp/smoke_roles.py` (реальные
+  цепочки из `missing_parts`): unit `build_sql`/`_normalize`; `restore_result_columns` +
+  **cross-check `roles_patch == build_graph`** (синтетические `role='tool'/'user'` строки);
+  CLI `graphectory_pipeline.py ... --roles-from` (лог `valid_for_scoring filter: 5 -> 4`,
+  значения совпали); `postpatch_roles.py` на «вырожденном» CSV; `merge_thoughts_v2.py --roles-from`
+  (диагностика). Всё — **ALL SMOKE OK**. БД/psql/tmux не запускались; baseline не тронут; коммита нет.
+
+### Фаза T1b — правка `download_thoughts_v2.py` / `merge_thoughts_v2.py` — 2026-12-09 — completed
+- **Причина (находки по chain `000aef48`, opencode):**
+  - `event_type='thinking'` побуквенно дублирует финальный `output` — это не CoT, поэтому
+    `--include-thinking` оставлен ВЫКЛЮЧЕННЫМ (дефолт не менялся).
+  - `output`/`native` на `event_order=0` — это промт задачи (`[Previous task context] …
+    [Current task] …`), а не мысль модели.
+  - `opencode.message.completed` — сырой JSON-массив частей (`step-start`/`text`/…); чистый
+    текст той же реплики уже лежит в `output`/`native`, поэтому дедуп по тексту их не склеит.
+  - Строки `native` вида `timestamp=… level=INFO` — это логи.
+- **`download_thoughts_v2.py`.** (1) Из фильтра УБРАН `OR (event_type='opencode.message.completed'
+  AND role='assistant')` (поправлены докстринг и SQL; в `ORDER BY` ветка `message`/`thinking`
+  сохранена). (2) В `WHERE` добавлено `AND content #>> '{}' NOT LIKE '[Previous task context]%'`
+  (промт задачи не выгружаем — прямо в SQL).
+- **`merge_thoughts_v2.py`.** В `_NOISE_PREFIXES` добавлены `"[Previous task context]"` и
+  `"timestamp="` (первые два в списке, помечены как T1b-дополнения); докстринг обновлён (список
+  источников — без `opencode_message_completed`; добавлен абзац про два новых префикса).
+- **Проверка без БД (только чтение parquet, `columns=[...]`).** По v1-parquet
+  (`features_compact_with_thoughts.parquet`: `thoughts_json`/`thoughts_clean_json`) и по
+  `features_thoughts.parquet` (`content`): префиксы/подстроки `[Previous task context]` и
+  `timestamp=` — **0 вхождений** (startswith и contains). Значит на v1-сопоставимых данных новые
+  правила чисел не меняют. `py_compile` обоих файлов — OK; финальный SQL выведен (`build_sql`,
+  оба режима — с/без `--include-thinking`) и `is_noise` (5 кейсов) проверены — см.
+  `THOUGHTS_V2_PLAN.md` (раздел (a2)). БД/psql не запускались, коммита нет.
+- **`THOUGHTS_V2_PLAN.md`** — добавлен диагностический раздел (a2): заголовки `output` на
+  `event_order=0` по 30 chain из `v_chain_attempts` (`stream_kind`, `left(content #>> '{}',30)`,
+  `count(*)`).
+
+### Фаза T1 — патч выгрузки мыслей (v2) — 2026-12-09 — completed
+- **Причина.** `download_thoughts.py` (v1) брал только `event_type='output' AND stream_kind='tool_trace'`.
+  Мысли openclaw (GigaChat) — это `event_type='message', role='assistant', stream_kind='native'`, а
+  opencode — `'output'` (native) и `opencode.message.completed`; из-за узкого фильтра покрытие GigaChat
+  падало до **45.2%** (см. `GIGACHAT_THOUGHTS_CHECK.md`) вместо ожидаемых 70–95%.
+- **Разрешено (исключение из «файлы не менять»):** созданы ТОЛЬКО новые файлы
+  `data_postgres/download_thoughts_v2.py`, `data_postgres/merge_thoughts_v2.py`,
+  `THOUGHTS_V2_PLAN.md`. Существующие файлы и v1-parquet не менялись.
+- **`download_thoughts_v2.py`.** Фильтр: `event_type='output'` ИЛИ (`'message'`/`'opencode.message.completed'`
+  AND `role='assistant'`) ИЛИ `event_type='thinking'` (только с `--include-thinking`, по умолчанию ВЫКЛ);
+  `content IS NOT NULL`, `length(trim(content #>> '{}')) > 2`,
+  `COALESCE(stream_kind,'') NOT IN ('stdout','stderr','stdoutstderr')`; текст — только `content #>> '{}'`;
+  в Python-строке `'{{}}'`. Дедуп `DISTINCT ON (chain_attempt_id, step_attempt_id, content_txt)` с
+  приоритетом `stream_kind`: `tool_trace>bridge>native>прочее`, затем `event_type`: `output>message>thinking`,
+  затем `event_order`, `trace_stream_id`. Колонки: `chain_attempt_id, step_attempt_id, trace_stream_id,
+  event_order, content, tool_call_id, event_type, stream_kind`. Вывод — `thoughts_v2_parts/part_<ts>.parquet`;
+  resume — `thoughts_v2_done.txt` (только успешные батчи); ошибки — `thoughts_v2_failed.txt`; рекурсивное
+  деление батча при таймауте; флаги `--limit --batch-size 50 --timeout 300 --out-dir --done-file`.
+  `model_failure` НЕ фильтруется.
+- **`merge_thoughts_v2.py`** (только parquet, chunked). Читает base = v1-снимок, удаляет старые
+  thoughts-колонки, присоединяет v2 (сортировка `chain_attempt_id, step_attempt_id, event_order`) и пишет
+  `features_compact_with_thoughts_v2.parquet`. Колонки как в v1 (`n_thoughts, thoughts_json,
+  thoughts_clean_json, n_noise, n_thoughts_clean`) + новые `n_thoughts_source_<event_type>`.
+  Очистка воспроизводит v1: `clean = [t for t in raw if not is_noise(t)]` (без dedup/`is_meaningful_text`).
+- **Ключевая находка (реверс-инжиниринг `is_noise`).** Скрипт v1-мерджа в репо отсутствует (запускался
+  ad-hoc); семантика восстановлена из v1-parquet. `thoughts_clean_json` = `thoughts_json` минус строки,
+  для которых истинно `is_noise`: `NO_REPLY`, `[assistant turn failed before producing content]`,
+  префикс `⚠️`, `custom rejected this request as malformed`,
+  `API call failed after 3 retries`, `I ran out of steps for this turn`, `OpenClaw stopped this turn`,
+  `I cannot help currently because`, `Я не могу работать с файлами PowerPoint`, а также цельный JSON-объект с
+  ключом `delivery_control`. **Проверка:** этот фильтр воспроизвёл `thoughts_clean_json` ровно —
+  **0 расхождений из 17 857 цепочек** (2 802 «шумных» реплики). `is_meaningful_text` из v1-очистки НЕ
+  применялся (напр. `MEDIA:*`/`<unk>`/`\n\ndone` оставались) — поэтому в v2 тоже не применяется.
+- **Проверено без БД:** `py_compile` обоих файлов — OK; `build_sql(...)` на тестовых id вывел
+  корректный SQL (с `content #>> '{}'`, без thinking / с thinking); синтетический прогон `merge_thoughts_v2.main()`
+  на 50 цепочках — корректные колонки и суммы. SQL-строку и команды см. `THOUGHTS_V2_PLAN.md`.
+- **Совместимость с `graphectory_pipeline.py --thoughts-from`.** `load_thoughts_df`
+  (`parquet_source.py:387`) читает `chain_attempt_id, step_attempt_id, step_index, event_order, stream_kind,
+  role, tool_call_id, trace_stream_id, content`. Колонки v2 (`content`, `stream_kind` + `event_type`) →
+  предупреждения только о `role` (default `assistant`, корректно) и `step_index=None`; **`stream_kind`
+  теперь реальный** (в v1 подставлялся `tool_trace`) → дедуп `taxonomy.dedup_thoughts` корректно приоритезирует
+  `native`. `event_type` pipeline'ом не читается (диагностическая).
+
 ### Подготовка кода к перезагрузке данных — 2026-12-06 — completed
 - **Зачем.** Параллельно загружается обновлённая БД (~100 ГБ): появятся новые модели → вырастет число
   bundle-классов. Цель — сделать код устойчивым к масштабированию ДО запуска. Причина правок — находки
@@ -325,6 +458,23 @@ completed (code-only; артефакты не перегенерированы, 
 - `python -m py_compile` по всем трём файлам + `experiments/00_explore.py` — **OK**. Коммит НЕ делался.
 
 ## Ключевые решения
+- **5b-fix: фильтр `valid_for_scoring` в parquet-режиме ВКЛ по умолчанию** (как в SQL-пути):
+  `valid_for_scoring IS TRUE AND model_identifier IS NOT NULL AND harness IS NOT NULL`. Флаг
+  `--no-filter-valid` отключает. Ориентир на текущем parquet: `17857 -> 9791`; `unknown` harness
+  (1441) — тестовые прогоны, все non-valid → отсеиваются сами;
+- **5b-fix: 4 колонки X восстанавливаются из агрегатов `roles_v2`** (не из full_rows графа).
+  `n_results`/`n_user_messages` — из `roles_v2` (`fillna(0)`); `n_actions_without_result` —
+  локальный anti-join по `tool_call_id`; `frac = n_actions_without_result / max(n_actions, 1)`.
+  Реализация: `roles_patch.py`, флаг графа `--roles-from`, `postpatch_roles.py`, `merge_thoughts_v2.py
+  --roles-from` (диагностика). Семантика сверена с `build_graph` (cross-check);
+- **5b-fix: роли тянем из УДАЛЁННОЙ БД** (`pg-ata.humaneconomy.ru`) — только там 13 730 «новых»
+  цепочек. Список id — из `features_compact_all.parquet` (17 857), не из локального CSV;
+- **5b-fix: `features_compact_all.parquet` — из удалённой БД; `baseline_4b` — из локальной.**
+  Overlap: `baseline_4b` полностью ⊂ новых (4 127 / 4 127), «новых» 13 730;
+- **HIGH-находки фазы 3 сняты (закрыты в `858592cf`).** Двойной порог → `is_meaningful_text`;
+  разные ключи дедупа мыслей → единый `taxonomy.dedup_thoughts` (разведка B1–B3 подтвердила:
+  `build_graph` вызывает `dedup_thoughts`, ключ `(chain_attempt_id, step_attempt_id,
+  md5(canon(content)))`); silent skip → `graph_skips.csv`. См. `PHASE3_REVIEW.md` §6.
 - **Фаза 3.2: граф и таксономия — один источник (`taxonomy.py`).** Дублирующие ключевые слова
   мыслей в `graphectory_pipeline.py` удалены; тип мысли считается импортированными
   `_extract_text`/`_strip_service_text`/`classify_thought`, поэтому `n_*_thoughts` в графе
@@ -382,6 +532,13 @@ completed (code-only; артефакты не перегенерированы, 
   достаточно примеров на класс).
 
 ## Открытые вопросы (нужен ответ пользователя)
+- **5b-fix — из какой БД тянуть МЫСЛИ (`download_thoughts_v2.py`)?** `features_compact_all.parquet`
+  (17 857) собран из **удалённой** БД; если мысли брать из **локальной** `ata_logs_import`
+  (~4 127), покрытие по harness (Шаг 4.6) порвётся. Скорее всего, и мысли — из удалённой
+  (`CONN_ROLES`). В `THOUGHTS_V2_PLAN.md` пока указана локальная `CONN` — уточнить до полного прогона.
+- **5b-fix — числа фильтра (к сведению).** Чек-лист ориентировал на `12604 -> ~7767`; на текущем
+  `features_compact_all.parquet` фильтр даёт `17857 -> 9791` (граф `written`≈7 542). 12 604 =
+  цепочки с действиями БЕЗ фильтра; ~7767 ≈ валідные с действиями (7 542). Точные числа — из логов прогона.
 - ~~**Фаза 3.1:** что делать с `NO_REPLY` (249 строк) / `MEDIA:*.xlsx` / `<unk>…`~~ — **закрыто в
   фазе 3.1b**: служебные токены → `Empty` (`_strip_service_text`).
 - **Фаза 3.1b (решение принято):** тексты-отказы модели («I cannot help», «don't have access»,
@@ -395,8 +552,27 @@ completed (code-only; артефакты не перегенерированы, 
 - ~~`README_graphtectory.md:35` описывает `is_canary = false` / `--include-canary`~~ — **закрыто в финале
   фазы 3** (обновлено).
 - Колонка-ковариата `is_canary` в `chain_features.csv` пока не добавлена — шаг фазы 4.
+- **T1/T1b — ждём от пользователя** (агент не запускал): ~~(1) проверить `event_type='thinking'` у
+  chain `000aef48-d9f7-5677-843f-0b1ae1347df0` и решить судьбу `--include-thinking`~~ — **закрыто в
+  T1b**: thinking побуквенно дублирует финальный output (не CoT) → флаг оставлен ВЫКЛЮЧЕННЫМ.
+  Осталось: (2) тест `--limit 100` в `/tmp/thoughts_v2_smoke`; (3) полная перекачка
+  `download_thoughts_v2.py` в tmux; (4) один раз переименовать v1-снимок в
+  `features_compact_with_thoughts_v1_tooltrace_only.parquet` и прогнать `merge_thoughts_v2.py`;
+  (5) диагностика (a2) заголовков `output`@`event_order=0`. Команды — в `THOUGHTS_V2_PLAN.md`.
+- **T1 — открыто:** скрипт v1-мерджа (`features_compact_with_thoughts.parquet`) в репозитории не найден —
+  его функция `is_noise` восстановлена из данных (0 расхождений), но если у пользователя сохранился
+  оригинал — сверить наборы паттернов.
 
 ## Что дальше (следующая фаза)
+- **5b-fix → 5b (после команд пользователя, `PROJECT_MAP.md` раздел 5):** запустить
+  `download_thoughts_v2.py` (+ `download_roles_v2.py` параллельно, из удалённой БД) → merge wide
+  (+`--roles-from`) → собрать `thoughts_v2_long.parquet` → граф 5b
+  `--thoughts-from thoughts_v2_long.parquet --roles-from roles_v2.parquet` → верифицировать
+  `n_results mean ≈ 25–30`. Учесть открытый вопрос про БД мыслей.
+- **T1/T1b (после команд пользователя):** собрать `features_compact_with_thoughts_v2.parquet`, проверить
+  рост покрытия (`sum n_thoughts` > 27 812; появились `message`/`native`; `opencode.message.completed`
+  ИСКЛЮЧЁН в T1b); далее — прогон 5b (`graphectory_pipeline.py --thoughts-from ...`, `n_*_thoughts`)
+  на расширенном наборе мыслей.
 - Полный прогон графа после фикса 3.2b **выполнен**; `features.parquet` собран. **Фаза 4a — completed
   (verified).** Обучение baseline **выполнено** в фазе 4b (LR/LightGBM, CV) — см. «Фаза 4b» выше.
   **Фаза 4b — completed (verified).**
@@ -428,5 +604,12 @@ completed (code-only; артефакты не перегенерированы, 
 - models/4b/ — модели CV-фолдов LR/LGBM + LGBM Booster fold0 (gitignored).
 - data/processed/features.parquet — единый датасет (4127 строк × 128 колонок).
 - STATE.md — этот файл.
+- data_postgres/download_thoughts_v2.py — выгрузка мыслей v2 (широкий фильтр потоков; фаза T1).
+- data_postgres/merge_thoughts_v2.py — сборка `features_compact_with_thoughts_v2.parquet` (+`n_thoughts_source_*`).
+- THOUGHTS_V2_PLAN.md — команды для пользователя (thinking-чек, `--limit 100`, полная перекачка в tmux, merge).
+- src/agent_traces/roles_patch.py — восстановление 4 колонок X из агрегатов `roles_v2` (фаза 5b-fix).
+- data_postgres/download_roles_v2.py — выгрузка агрегатов ролей (`n_results`/`n_user_messages`/`result_tool_call_ids`) из **удалённой** БД (фаза 5b-fix).
+- data_postgres/postpatch_roles.py — патч готового `chain_features.csv` 4 колонками из `roles_v2`.
+- PROJECT_MAP.md — раздел 5 обновлён: Шаги 2.5 (roles_v2), 4.5 (длинный thoughts-parquet), 5 (граф с фильтром + `--roles-from`), 5.5 (верификация).
 
 

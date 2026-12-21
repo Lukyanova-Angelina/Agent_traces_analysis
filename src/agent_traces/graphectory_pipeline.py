@@ -43,7 +43,11 @@ from taxonomy import (  # noqa: E402
 )
 # ─── фаза 5a: parquet-источники (actions/thoughts/metadata) ───
 from parquet_source import (  # noqa: E402
-    load_actions_df, load_metadata_df, load_thoughts_df,
+    load_actions_df, load_metadata_df, load_thoughts_df, to_bool,
+)
+# ─── фаза 5b-fix: восстановление 4 колонок из агрегатов roles_v2 ───
+from roles_patch import (  # noqa: E402
+    action_tool_call_ids_by_chain, load_roles_df, restore_result_columns,
 )
 
 
@@ -227,20 +231,26 @@ def extract_object(a):
 
 
 # ─── helpers: status ───
+# Маппинг статусов parquet-пути: значения берутся из actions_json (поле outcome,
+# см. ACTIONS_JSON_SCHEMA.md) — confirmed_success / confirmed_error / unknown.
+# Без этой таблицы parquet-прогон оставлял n_errors/n_success вырожденными в 0
+# (ни одно значение не совпадало со «старым» словарём completed/ok/...).
+_STATUS_MAP = {
+    "confirmed_success": "success",
+    "confirmed_error": "error",
+    "unknown": "other",        # «не подтверждено» — как и раньше
+    "running": "other",        # незавершённый запрос
+    "pending": "other",
+    "started": "other",
+    "in_progress": "other",
+}
+
+
 def classify_status(s):
-    """По реальным значениям action_status (см. diag.py)."""
+    """Статус действия → ``success`` / ``error`` / ``other`` (parquet-значения)."""
     if s is None or (isinstance(s, float) and np.isnan(s)):
         return "unknown"
-    s = str(s).lower().strip()
-    if s in ("completed", "ok", "success", "done", "finished"):
-        return "success"
-    if s in ("requested", "running", "pending", "started", "in_progress"):
-        return "running"
-    if s in ("error", "failed", "failure", "non_zero_exit", "shell_error",
-             "workspace_blocked", "light_mode_blocked", "blocked",
-             "timeout", "interrupted"):
-        return "error"
-    return "other"
+    return _STATUS_MAP.get(str(s).lower().strip(), "other")
 
 
 # ─── XEPV-группы ───
@@ -429,6 +439,7 @@ def build_graph(action_rows, full_rows=None, include_thoughts=False):
             tool_name=r["action"], tool_call_id=r["tool_call_id"],
             status=classify_status(r["action_status"]),
             step_index=r["step_index"],
+            step_attempt_id=r["step_attempt_id"],
             event_order=r["event_order"],
             block_index=bidx, session=r["agent_session_key"],
             args=args, obj=extract_object(args),
@@ -446,6 +457,19 @@ def build_graph(action_rows, full_rows=None, include_thoughts=False):
             else:
                 g.add_edge(prev, nid, kind="parallel")
         prev, prev_key = nid, k
+
+    # ─── step_index: плотный ранг step_attempt_id в пределах цепочки ───
+    # В actions_json нет step_index (ТЗ кладёт None). Восстанавливаем его как
+    # dense rank(step_attempt_id) в порядке появления шага в отсортированной
+    # последовательности действий (action_nodes уже отсортирован по
+    # _node_sort_key). Рёбра next/parallel/cross_stream построены выше и от
+    # этого значения не зависят.
+    _step_rank: dict = {}
+    for n in action_nodes:
+        sid = g.nodes[n].get("step_attempt_id")
+        if sid not in _step_rank:
+            _step_rank[sid] = len(_step_rank) + 1
+        g.nodes[n]["step_index"] = _step_rank[sid]
 
     if full_rows:
         # дедуп results по (step_attempt_id, tool_call_id), приоритет native > tool_trace > bridge
@@ -653,8 +677,10 @@ def extract_metrics(g, chain, has_full=False):
     n_parallel = sum(1 for c in eo_cnt.values() if c > 1)
 
     sessions = {d["session"] for d in actions if d["session"]}
-    steps = [d["step_index"] for d in actions if d["step_index"] is not None]
-    n_step_sw = sum(1 for x, y in zip(steps, steps[1:]) if x != y)
+    # n_step_switches := uniq(step_attempt_id) - 1 в пределах цепочки (ТЗ).
+    # В parquet-действиях step_index отсутствует, поэтому шаг считаем по
+    # step_attempt_id (в БД step_index — та же плотная нумерация шагов).
+    n_step_sw = len({d.get("step_attempt_id") for d in actions}) - 1
 
     # ---- depth/branching ----
     ng = nx.DiGraph()
@@ -857,6 +883,30 @@ def run_parquet_mode(args):
     print(f"[parquet] metadata ← {args.metadata_from}")
     chains_df = load_metadata_df(args.metadata_from)
     chains_df["chain_attempt_id"] = chains_df["chain_attempt_id"].astype(str)
+
+    # ─── фильтр valid_for_scoring (как в SQL-пути CHAIN_SQL) ───
+    # В SQL-пути отбор задан в запросе (valid_for_scoring IS TRUE AND
+    # model_identifier IS NOT NULL AND harness IS NOT NULL). В parquet-режиме
+    # того же набора нет → фильтруем сами, иначе 4 признака X вырождаются
+    # (n_results/n_user_messages = 0, frac_actions_without_result = 1.0).
+    # Отключается флагом --no-filter-valid.
+    if not args.no_filter_valid:
+        before = len(chains_df)
+        need = ("valid_for_scoring", "model_identifier", "harness")
+        if all(c in chains_df.columns for c in need):
+            valid = (chains_df["valid_for_scoring"].map(to_bool)
+                     .fillna(False).astype(bool))
+            mask = (valid
+                    & chains_df["model_identifier"].notna()
+                    & chains_df["harness"].notna())
+            chains_df = chains_df[mask].reset_index(drop=True)
+            print(f"[parquet] valid_for_scoring filter: {before} -> {len(chains_df)}",
+                  file=sys.stderr)
+        else:
+            missing = [c for c in need if c not in chains_df.columns]
+            print(f"[parquet] WARN: фильтр valid_for_scoring пропущен — "
+                  f"нет колонок {missing}", file=sys.stderr)
+
     print(f"[parquet] chains: {len(chains_df)}")
 
     if args.offset:
@@ -955,6 +1005,34 @@ def run_parquet_mode(args):
     print(f"[done] {n_done} chains + {n_empty} empty → {args.out} "
           f"({time.time() - t0:.1f}s)")
 
+    # ─── фаза 5b-fix: восстановление 4 вырожденных колонок из roles_v2 ───
+    # В parquet-режиме граф не видит строк role='tool'/'user', поэтому
+    # n_results/n_user_messages = 0, а n_actions_without_result = n_actions,
+    # frac_actions_without_result = 1.0. Подставляем агрегаты из roles_v2
+    # (см. roles_patch.py); anti-join по tool_call_id — по уже загруженным
+    # действиям (actions_df), без повторного чтения parquet.
+    if args.roles_from:
+        if not Path(args.out).exists():
+            print("[roles] WARN: выходной CSV не найден — патч пропущен",
+                  file=sys.stderr)
+        else:
+            print(f"[roles] restore 4 колонок ← {args.roles_from}", file=sys.stderr)
+            roles_by_chain = load_roles_df(args.roles_from)
+            action_tcids = action_tool_call_ids_by_chain(actions_df)
+            chain_df = pd.read_csv(args.out, dtype={"chain_attempt_id": str})
+            patched, stats = restore_result_columns(
+                chain_df, roles_by_chain, action_tcids)
+            patched.to_csv(args.out, index=False)
+            print(
+                f"[roles] patched {stats['rows']} rows, "
+                f"with_roles={stats['with_roles']}, "
+                f"mean n_results={stats['mean_n_results']:.2f} (baseline 27.70), "
+                f"mean n_user_messages={stats['mean_n_user_messages']:.3f}, "
+                f"mean frac_actions_without_result="
+                f"{stats['mean_frac_actions_without_result']:.4f} (baseline 0.029)",
+                file=sys.stderr,
+            )
+
 
 # ─── main ───
 def main():
@@ -982,6 +1060,13 @@ def main():
                     help="parquet с метаданными (chains_df) вместо v_chain_attempts")
     ap.add_argument("--limit-chains", type=int, default=None,
                     help="ограничить число chains (smoke)")
+    ap.add_argument("--no-filter-valid", action="store_true",
+                    help="parquet-режим: НЕ фильтровать valid_for_scoring "
+                         "(по умолчанию фильтр включён, как в SQL-пути)")
+    ap.add_argument("--roles-from", default=None,
+                    help="parquet агрегатов ролей (roles_v2): после прогона "
+                         "восстановить n_results/n_user_messages/"
+                         "n_actions_without_result/frac_actions_without_result")
     args = ap.parse_args()
 
     # ─── фаза 5a: parquet-режим обходит SQL/БД целиком ───

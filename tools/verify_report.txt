@@ -1,0 +1,97 @@
+
+========================================================================
+PARQUET PIPELINE VERIFICATION  (read-only, без БД)
+========================================================================
+repo        : /home/lina/Projects/PythonProjects/Agent_traces
+interpreter : /run/host/usr/bin/python3.12  (Python 3.12.3)
+pandas      : 3.1.2
+pyarrow     : 26.0.1
+time        : 2026-12-10T01:05:07
+
+--- [0] Входные файлы ---
+actions : /home/lina/Projects/PythonProjects/Agent_traces/data_postgres/features_compact_all.parquet  (2396264730 B, mtime=1796727361)
+metadata: /home/lina/Projects/PythonProjects/Agent_traces/data_postgres/features_compact_all.parquet  (2396264730 B, mtime=1796727361)
+thoughts: /home/lina/Projects/PythonProjects/Agent_traces/data_postgres/features_thoughts.parquet  (6281475 B, mtime=1796773198)
+parts   : /home/lina/Projects/PythonProjects/Agent_traces/data_postgres/missing_parts exists= True
+v2-merge: /home/lina/Projects/PythonProjects/Agent_traces/data_postgres/features_compact_with_thoughts_v2.parquet  [НЕ НАЙДЕН]
+
+--- [1] Схемы parquet (pyarrow) ---
+actions/metadata [features_compact_all.parquet] (20 кол.): ['chain_attempt_id', 'actions_json', 'n_actions', 'has_actions', 'valid_for_scoring', 'harness', 'model_identifier', 'status', 'full_pass', 'task_score', 'chain_completed_fraction', 'expected_step_count', 'completed_step_count', 'end_to_end_seconds', 'input_tokens', 'output_tokens', 'total_tokens', 'is_canary', 'dataset_family', 'dataset_task_id']
+thoughts [features_thoughts.parquet] (6 кол.): ['chain_attempt_id', 'step_attempt_id', 'trace_stream_id', 'event_order', 'content', 'tool_call_id']
+
+--- [2] Действия: parquet_source.load_actions_df (контракт ACTION_COLUMNS) ---
+ACTION_COLUMNS: ['chain_attempt_id', 'step_attempt_id', 'step_index', 'event_order', 'action', 'arguments', 'arguments_json', 'action_status', 'result_text', 'tool_call_id', 'action_block_index', 'agent_session_key', 'trace_stream_id']
+цепочек с мыслями (по thoughts-parquet): 8345
+смоук-цепочки (с мыслями): ['0000f8c8-3244-5074-855d-308931cfe303', '0006a571-723b-55c3-951c-96bfb5f9f498', '000b9c0f-9fc9-5912-a3cb-427811fed99a']
+смоук-действия (из missing_parts): DataFrame (215, 13)
+колонки совпадают с ACTION_COLUMNS: True
+
+--- [3] Мысли: parquet_source.load_thoughts_df ---
+THOUGHT_COLUMNS: ['chain_attempt_id', 'step_attempt_id', 'step_index', 'event_order', 'stream_kind', 'role', 'tool_call_id', 'trace_stream_id', 'content_json']
+rows=27812  cols=['chain_attempt_id', 'step_attempt_id', 'step_index', 'event_order', 'stream_kind', 'role', 'tool_call_id', 'trace_stream_id', 'content_json']
+предупреждения load_thoughts_df (3):
+    [parquet_source] WARN: thoughts parquet: нет колонки 'step_index' → default=None
+    [parquet_source] WARN: thoughts parquet: нет колонки 'stream_kind' → default='tool_trace'
+    [parquet_source] WARN: thoughts parquet: нет колонки 'role' → default='assistant'
+
+--- [4] Метаданные: parquet_source.load_metadata_df ---
+rows=17857  cols=['chain_attempt_id', 'harness', 'model_identifier', 'status', 'valid_for_scoring', 'is_canary', 'dataset_task_id', 'dataset_family', 'full_pass', 'task_score', 'expected_step_count', 'completed_step_count', 'chain_completed_fraction', 'end_to_end_seconds', 'input_tokens', 'output_tokens', 'total_tokens']
+full_pass dtype=object  na=6810
+  есть 'harness': True
+  есть 'model_identifier': True
+  есть 'is_canary': True
+  есть 'dataset_task_id': True
+  есть 'valid_for_scoring': True
+
+--- [5] Стыковка: taxonomy.run_actions_pipeline_from_df (действия) ---
+добавлены колонки: ['actonomy_legacy', 'actonomy', 'subaction', 'coala']
+actonomy (смоук): {'Other': np.int64(116), 'Executing': np.int64(42), 'Retrieval': np.int64(37), 'Grounding': np.int64(20)}
+subaction (смоук): {'executing_plan': np.int64(42), 'from_local_corpus': np.int64(37), 'with_digital_environments': np.int64(20)}
+
+--- [6] Стыковка: таксономия мыслей (taxonomy.*) поверх thoughts-parquet ---
+rows=27812  empty=138  service=325  meaningful=27341
+распределение thought_type: {'Planning': 11377, 'Completion': 4838, 'Verification': 4124, 'Other': 3160, 'Reflecting': 1956, 'Reasoning': 1886, 'Empty': 471}
+
+--- [7] Стыковка: graphectory (контракт колонок + опц. реальный build_graph) ---
+контракт load_thoughts_df: недостающих для build_graph колонок = []
+graphectory import: OK | build_graph: True
+   0000f8c8-3244-5074-855d-308931cfe303: nodes=136 n_actions=124 n_thoughts=12
+   0006a571-723b-55c3-951c-96bfb5f9f498: nodes=79 n_actions=77 n_thoughts=2
+   000b9c0f-9fc9-5912-a3cb-427811fed99a: nodes=19 n_actions=14 n_thoughts=5
+
+--- [8] Покрытие мыслями по harness (has_thoughts) ---
+            size   sum   pct
+harness                     
+direct_mcp  2279   790  34.7
+hermes      2757  2117  76.8
+openclaw    6469  1562  24.1
+opencode    2767  1880  67.9
+ouroboros   2144  1996  93.1
+unknown     1441     0   0.0
+разброс покрытия: 93.1 п.п.
+
+--- [9] Стыковка: cpa_full (контракт) ---
+cpa_full тянет действия из БД (v_agent_trace_actions): True
+cpa_full ожидает из chain_features.csv колонки: ['chain_attempt_id', 'harness', 'model_identifier', 'n_actions']
+chain_features.csv содержит нужное: True
+
+--- [10] Смоук-ожидания (мысли на смоук-цепочках) ---
+   0000f8c8-3244-5074-855d-308931cfe303: rows=12 meaningful=12 types={'Planning': 12}
+   0006a571-723b-55c3-951c-96bfb5f9f498: rows=2 meaningful=2 types={'Planning': 1, 'Completion': 1}
+   000b9c0f-9fc9-5912-a3cb-427811fed99a: rows=5 meaningful=4 types={'Reflecting': 2, 'Other': 1, 'Planning': 1}
+
+========================================================================
+FINDINGS (сводка для нового чата)
+========================================================================
+[WARN] load_thoughts_df: дефолты подставлялись
+[WARN] в taxonomy НЕТ адаптера thoughts-from-parquet (run_thoughts_pipeline_from_df): мысли из parquet идут в признаки ТОЛЬКО через graphectory._thought_type_of, минуя taxonomy.run_thoughts_pipeline
+[WARN] разброс покрытия мыслей по harness = 93.1 п.п. (>25 = системное смещение)
+[WARN] cpa_full НЕ адаптирован под parquet: действия берёт из БД (v_agent_trace_actions), из parquet — только метаданные chain_features.csv
+[PASS] смоук actions: пустых 'action' = 0
+[PASS] taxonomy размечает parquet-действия (action→actonomy/subaction/coala)
+[PASS] taxonomy классифицирует parquet-мысли (meaningful=27341)
+[PASS] load_thoughts_df отдаёт все колонки, которые читает graphectory.build_graph
+[PASS] реальный build_graph импортирован и запущен на parquet-данных
+[PASS] chain_features.csv совместим с cpa (метаданные)
+
+report saved → /home/lina/Projects/PythonProjects/Agent_traces/tools/verify_report.txt

@@ -30,3 +30,25 @@ models/4b_baseline/
 
 # OS
 .DS_Store
+
+# Data artifacts (large)
+*.parquet
+*.jsonl
+*.jsonl.gz
+data_postgres/missing_parts/
+data_postgres/thoughts_v2_parts/
+data_postgres/thoughts_v2_parts_corrupt/
+data_postgres/refetch_wrongsrc_local/
+data_postgres/*.log
+data_postgres/*.txt
+data_postgres/*.bak*
+data_postgres/,
+data_postgres/ponse*
+data_postgres/sage.*
+
+# Build / logs / backups
+*.log
+*.orig
+DOCS_Project/example/
+DOCS_Project/slides/
+DOCS_Project/*.pdf

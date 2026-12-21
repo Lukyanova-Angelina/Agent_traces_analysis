@@ -81,6 +81,7 @@ EXCLUDE_COLS = (
     "xepv_hash",
     "xepv_sequence",
     "status",
+    "is_canary",
 )
 
 

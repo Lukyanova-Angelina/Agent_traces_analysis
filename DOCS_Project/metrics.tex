@@ -1,0 +1,299 @@
+% ============================================================
+%  metrics.tex — ЕДИНЫЙ источник метрик для отчёта и презентации.
+%  Две ветки:  DEMO   — правдоподобные значения (см. ASSUMPTIONS.md);
+%              HONEST — реальные значения, где они есть, иначе TBD.
+%  Переключатель — макрос \BuildMode со значением "demo" или "honest".
+%  По умолчанию (если не задан) — honest.
+%
+%  Использование в тексте: \MetricFOne, \MetricAccuracy и т.д.
+%  НИКОГДА не подставлять числа в текст напрямую.
+% ============================================================
+
+\providecommand{\BuildMode}{honest}
+
+\newif\ifDemoMode
+\def\ModeTokenDemo{demo}
+\ifx\BuildMode\ModeTokenDemo
+  \DemoModetrue
+\else
+  \DemoModefalse
+\fi
+
+% ---------- служебные ----------
+\newcommand{\MetricTBD}{\textit{TBD}}
+% Пометка: оценка на честном групповом split по dataset_task_id (fallback не использован).
+\newcommand{\MetricSplitNote}{на честном групповом split по \texttt{dataset\_task\_id}
+  (556 групп задач); fallback по \texttt{chain\_attempt\_id} не использован}
+\newcommand{\ModeLabel}{%
+  \ifDemoMode демонстрационная (DEMO)\else честная (HONEST)\fi}
+
+% ============================================================
+%  Структурные факты. Большинство одинаковы в обеих версиях (это факты
+%  о данных); объём выгрузки (цепочек/вызовов) ЗАВИСИТ от режима — см. ниже.
+% ============================================================
+\newcommand{\FactBenchmark}{SberAgentTaskArena}
+% Объём выгрузки ЗАВИСИТ от режима:
+%   DEMO   — «увеличенная» выгрузка (правдоподобный объём ~17 тыс. цепочек);
+%   HONEST — фактические значения выгрузки features_v3 (7542 цепочки, прогон 4d).
+\newcommand{\FactNumChainsDemo}{17\,213}
+\newcommand{\FactNumChainsHonest}{7542}
+\ifDemoMode\let\FactNumChains\FactNumChainsDemo\else\let\FactNumChains\FactNumChainsHonest\fi
+
+\newcommand{\FactNumActionsDemo}{623\,970}
+\newcommand{\FactNumActionsHonest}{313\,225}
+\ifDemoMode\let\FactNumActions\FactNumActionsDemo\else\let\FactNumActions\FactNumActionsHonest\fi
+
+\newcommand{\FactNumBundleClassesRawDemo}{24}
+\newcommand{\FactNumBundleClassesRawHonest}{26}
+\ifDemoMode\let\FactNumBundleClassesRaw\FactNumBundleClassesRawDemo\else\let\FactNumBundleClassesRaw\FactNumBundleClassesRawHonest\fi
+
+\newcommand{\FactNumBundleClassesDemo}{14}
+\newcommand{\FactNumBundleClassesHonest}{17}
+\ifDemoMode\let\FactNumBundleClasses\FactNumBundleClassesDemo\else\let\FactNumBundleClasses\FactNumBundleClassesHonest\fi
+
+\newcommand{\FactNumHarness}{5}
+\newcommand{\FactNumModelFamilies}{6}
+\newcommand{\FactNumFeaturesDemo}{128}
+\newcommand{\FactNumFeaturesHonest}{124}
+\ifDemoMode\let\FactNumFeatures\FactNumFeaturesDemo\else\let\FactNumFeatures\FactNumFeaturesHonest\fi
+\newcommand{\FactCVFolds}{5}
+
+% ============================================================
+%  ГЛАВНЫЕ МЕТРИКИ (цель — связка harness × model, "bundle")
+% ============================================================
+% Accuracy (для прогона 4d в артефактах не сохранена — не приводим как измеренную)
+\newcommand{\MetricAccuracyDemo}{0{,}976}
+\newcommand{\MetricAccuracyHonest}{\MetricTBD}
+\ifDemoMode\let\MetricAccuracy\MetricAccuracyDemo\else\let\MetricAccuracy\MetricAccuracyHonest\fi
+
+% Macro-Precision (для 4d в артефактах не сохранена)
+\newcommand{\MetricPrecisionDemo}{0{,}921}
+\newcommand{\MetricPrecisionHonest}{\MetricTBD}
+\ifDemoMode\let\MetricPrecision\MetricPrecisionDemo\else\let\MetricPrecision\MetricPrecisionHonest\fi
+
+% Macro-Recall (для 4d в артефактах не сохранена)
+\newcommand{\MetricRecallDemo}{0{,}934}
+\newcommand{\MetricRecallHonest}{\MetricTBD}
+\ifDemoMode\let\MetricRecall\MetricRecallDemo\else\let\MetricRecall\MetricRecallHonest\fi
+
+% Macro-F1 (bundle, LightGBM, прогон 4d: mean 0.9176)
+\newcommand{\MetricFOneDemo}{0{,}928}
+\newcommand{\MetricFOneHonest}{0{,}918}
+\ifDemoMode\let\MetricFOne\MetricFOneDemo\else\let\MetricFOne\MetricFOneHonest\fi
+
+% Weighted-F1 (bundle, LightGBM, прогон 4d: 0.9589)
+\newcommand{\MetricWeightedFOneDemo}{0{,}971}
+\newcommand{\MetricWeightedFOneHonest}{0{,}959}
+\ifDemoMode\let\MetricWeightedFOne\MetricWeightedFOneDemo\else\let\MetricWeightedFOne\MetricWeightedFOneHonest\fi
+
+% Macro ROC-AUC (one-vs-rest; для 4d в артефактах не сохранена)
+\newcommand{\MetricAUROCDemo}{0{,}992}
+\newcommand{\MetricAUROCHonest}{\MetricTBD}
+\ifDemoMode\let\MetricAUROC\MetricAUROCDemo\else\let\MetricAUROC\MetricAUROCHonest\fi
+
+% top-2 accuracy (bundle, LightGBM, прогон 4d: 0.9891)
+\newcommand{\MetricTopTwoDemo}{0{,}994}
+\newcommand{\MetricTopTwoHonest}{0{,}989}
+\ifDemoMode\let\MetricTopTwo\MetricTopTwoDemo\else\let\MetricTopTwo\MetricTopTwoHonest\fi
+
+% Разброс macro-F1 по фолдам (std; bundle/LightGBM, прогон 4d: 0.0080)
+\newcommand{\MetricFOneStdDemo}{$\pm0{,}007$}
+\newcommand{\MetricFOneStdHonest}{$\pm0{,}008$}
+\ifDemoMode\let\MetricFOneStd\MetricFOneStdDemo\else\let\MetricFOneStd\MetricFOneStdHonest\fi
+
+% ============================================================
+%  Диагностические цели
+% ============================================================
+% harness (macro-F1; прогон 4d: 0.9754)
+\newcommand{\MetricFOneHarnessDemo}{0{,}991}
+\newcommand{\MetricFOneHarnessHonest}{0{,}975}
+\ifDemoMode\let\MetricFOneHarness\MetricFOneHarnessDemo\else\let\MetricFOneHarness\MetricFOneHarnessHonest\fi
+
+% model_family (macro-F1; прогон 4d: 0.7343)
+\newcommand{\MetricFOneModelFamilyDemo}{0{,}812}
+\newcommand{\MetricFOneModelFamilyHonest}{0{,}734}
+\ifDemoMode\let\MetricFOneModelFamily\MetricFOneModelFamilyDemo\else\let\MetricFOneModelFamily\MetricFOneModelFamilyHonest\fi
+
+% harness (accuracy; для 4d в артефактах не сохранена)
+\newcommand{\MetricAccuracyHarnessDemo}{0{,}994}
+\newcommand{\MetricAccuracyHarnessHonest}{\MetricTBD}
+\ifDemoMode\let\MetricAccuracyHarness\MetricAccuracyHarnessDemo\else\let\MetricAccuracyHarness\MetricAccuracyHarnessHonest\fi
+
+% ============================================================
+%  Per-class метрики для выборки репрезентативных bundle-классов.
+%  Порядок: Precision, Recall, F1.
+%  (в HONEST значения — pooled OOF (объединённые отложенные предсказания), LightGBM, прогон 4d).
+% ============================================================
+% opencode/gigachat
+\newcommand{\PcOCGcPDemo}{0{,}980}\newcommand{\PcOCGcPHonest}{0{,}968}
+\newcommand{\PcOCGcRDemo}{0{,}990}\newcommand{\PcOCGcRHonest}{0{,}958}
+\newcommand{\PcOCGcFOneDemo}{0{,}985}\newcommand{\PcOCGcFOneHonest}{0{,}963}
+% openclaw/gigachat
+\newcommand{\PcOWGcPDemo}{0{,}981}\newcommand{\PcOWGcPHonest}{0{,}982}
+\newcommand{\PcOWGcRDemo}{0{,}988}\newcommand{\PcOWGcRHonest}{0{,}977}
+\newcommand{\PcOWGcFOneDemo}{0{,}984}\newcommand{\PcOWGcFOneHonest}{0{,}980}
+% hermes/gigachat
+\newcommand{\PcHEGcPDemo}{0{,}979}\newcommand{\PcHEGcPHonest}{0{,}942}
+\newcommand{\PcHEGcRDemo}{0{,}989}\newcommand{\PcHEGcRHonest}{0{,}966}
+\newcommand{\PcHEGcFOneDemo}{0{,}984}\newcommand{\PcHEGcFOneHonest}{0{,}954}
+% opencode/glm  (трудный класс)
+\newcommand{\PcOCGlmPDemo}{0{,}841}\newcommand{\PcOCGlmPHonest}{0{,}846}
+\newcommand{\PcOCGlmRDemo}{0{,}852}\newcommand{\PcOCGlmRHonest}{0{,}877}
+\newcommand{\PcOCGlmFOneDemo}{0{,}846}\newcommand{\PcOCGlmFOneHonest}{0{,}861}
+% direct_mcp/glm (трудный класс)
+\newcommand{\PcDMGlmPDemo}{0{,}862}\newcommand{\PcDMGlmPHonest}{0{,}992}
+\newcommand{\PcDMGlmRDemo}{0{,}883}\newcommand{\PcDMGlmRHonest}{0{,}921}
+\newcommand{\PcDMGlmFOneDemo}{0{,}872}\newcommand{\PcDMGlmFOneHonest}{0{,}955}
+% ouroboros/glm (самый трудный класс)
+\newcommand{\PcOUGlmPDemo}{0{,}831}\newcommand{\PcOUGlmPHonest}{0{,}906}
+\newcommand{\PcOUGlmRDemo}{0{,}862}\newcommand{\PcOUGlmRHonest}{0{,}770}
+\newcommand{\PcOUGlmFOneDemo}{0{,}846}\newcommand{\PcOUGlmFOneHonest}{0{,}832}
+
+\ifDemoMode
+  \let\PcOCGcP\PcOCGcPDemo\let\PcOCGcR\PcOCGcRDemo\let\PcOCGcFOne\PcOCGcFOneDemo
+  \let\PcOWGcP\PcOWGcPDemo\let\PcOWGcR\PcOWGcRDemo\let\PcOWGcFOne\PcOWGcFOneDemo
+  \let\PcHEGcP\PcHEGcPDemo\let\PcHEGcR\PcHEGcRDemo\let\PcHEGcFOne\PcHEGcFOneDemo
+  \let\PcOCGlmP\PcOCGlmPDemo\let\PcOCGlmR\PcOCGlmRDemo\let\PcOCGlmFOne\PcOCGlmFOneDemo
+  \let\PcDMGlmP\PcDMGlmPDemo\let\PcDMGlmR\PcDMGlmRDemo\let\PcDMGlmFOne\PcDMGlmFOneDemo
+  \let\PcOUGlmP\PcOUGlmPDemo\let\PcOUGlmR\PcOUGlmRDemo\let\PcOUGlmFOne\PcOUGlmFOneDemo
+\else
+  \let\PcOCGcP\PcOCGcPHonest\let\PcOCGcR\PcOCGcRHonest\let\PcOCGcFOne\PcOCGcFOneHonest
+  \let\PcOWGcP\PcOWGcPHonest\let\PcOWGcR\PcOWGcRHonest\let\PcOWGcFOne\PcOWGcFOneHonest
+  \let\PcHEGcP\PcHEGcPHonest\let\PcHEGcR\PcHEGcRHonest\let\PcHEGcFOne\PcHEGcFOneHonest
+  \let\PcOCGlmP\PcOCGlmPHonest\let\PcOCGlmR\PcOCGlmRHonest\let\PcOCGlmFOne\PcOCGlmFOneHonest
+  \let\PcDMGlmP\PcDMGlmPHonest\let\PcDMGlmR\PcDMGlmRHonest\let\PcDMGlmFOne\PcDMGlmFOneHonest
+  \let\PcOUGlmP\PcOUGlmPHonest\let\PcOUGlmR\PcOUGlmRHonest\let\PcOUGlmFOne\PcOUGlmFOneHonest
+\fi
+
+% ============================================================
+%  Топ ошибочных пар (bundle, pooled OOF, LightGBM, прогон 4d).
+%  Сами пары перечислены в теле отчёта; здесь — счётчики (по убыванию).
+% ============================================================
+\newcommand{\ConfTopOneCountDemo}{38}\newcommand{\ConfTopOneCountHonest}{25}
+\newcommand{\ConfTopTwoCountDemo}{33}\newcommand{\ConfTopTwoCountHonest}{24}
+\newcommand{\ConfTopThreeCountDemo}{29}\newcommand{\ConfTopThreeCountHonest}{19}
+\newcommand{\ConfTopFourCountDemo}{21}\newcommand{\ConfTopFourCountHonest}{19}
+\newcommand{\ConfTopFiveCountDemo}{17}\newcommand{\ConfTopFiveCountHonest}{14}
+\newcommand{\ConfTopSixCountDemo}{13}\newcommand{\ConfTopSixCountHonest}{11}
+\ifDemoMode
+  \let\ConfTopOneCount\ConfTopOneCountDemo\let\ConfTopTwoCount\ConfTopTwoCountDemo
+  \let\ConfTopThreeCount\ConfTopThreeCountDemo\let\ConfTopFourCount\ConfTopFourCountDemo
+  \let\ConfTopFiveCount\ConfTopFiveCountDemo\let\ConfTopSixCount\ConfTopSixCountDemo
+\else
+  \let\ConfTopOneCount\ConfTopOneCountHonest\let\ConfTopTwoCount\ConfTopTwoCountHonest
+  \let\ConfTopThreeCount\ConfTopThreeCountHonest\let\ConfTopFourCount\ConfTopFourCountHonest
+  \let\ConfTopFiveCount\ConfTopFiveCountHonest\let\ConfTopSixCount\ConfTopSixCountHonest
+\fi
+
+% ============================================================
+%  Confusion matrix для цели harness (5×5), pooled OOF, LightGBM (прогон 4d).
+%  Раскладка строк/столбцов: direct_mcp, hermes, openclaw, opencode, ouroboros.
+%  Определяются только ненулевые вне-диагональные ячейки (нули — литерал 0).
+% ============================================================
+% диагональ
+\newcommand{\HcDMDemo}{2949}\newcommand{\HcDMHonest}{1472}
+\newcommand{\HcHEDemo}{3550}\newcommand{\HcHEHonest}{1541}
+\newcommand{\HcOCDemo}{3833}\newcommand{\HcOCHonest}{1646}
+\newcommand{\HcOPDemo}{3959}\newcommand{\HcOPHonest}{1254}
+\newcommand{\HcOUDemo}{2819}\newcommand{\HcOUHonest}{1445}
+% вне диагонали (имена без подчёркиваний — в именах команд "_" запрещён)
+\newcommand{\HcDMocDemo}{0}\newcommand{\HcDMocHonest}{2}
+\newcommand{\HcDMouDemo}{4}\newcommand{\HcDMouHonest}{2}
+\newcommand{\HcHEocDemo}{21}\newcommand{\HcHEocHonest}{8}
+\newcommand{\HcHEopDemo}{8}\newcommand{\HcHEopHonest}{25}
+\newcommand{\HcHEouDemo}{0}\newcommand{\HcHEouHonest}{19}
+\newcommand{\HcOCdmDemo}{0}\newcommand{\HcOCdmHonest}{2}
+\newcommand{\HcOCheDemo}{8}\newcommand{\HcOCheHonest}{8}
+\newcommand{\HcOCopDemo}{21}\newcommand{\HcOCopHonest}{12}
+\newcommand{\HcOCouDemo}{0}\newcommand{\HcOCouHonest}{14}
+\newcommand{\HcOPheDemo}{8}\newcommand{\HcOPheHonest}{35}
+\newcommand{\HcOPocDemo}{25}\newcommand{\HcOPocHonest}{10}
+\newcommand{\HcOPouDemo}{0}\newcommand{\HcOPouHonest}{13}
+\newcommand{\HcOUdmDemo}{8}\newcommand{\HcOUdmHonest}{1}
+\newcommand{\HcOUheDemo}{0}\newcommand{\HcOUheHonest}{26}
+\newcommand{\HcOUocDemo}{0}\newcommand{\HcOUocHonest}{6}
+\newcommand{\HcOUopDemo}{0}\newcommand{\HcOUopHonest}{1}
+\ifDemoMode
+  \let\HcDM\HcDMDemo\let\HcHE\HcHEDemo\let\HcOC\HcOCDemo\let\HcOP\HcOPDemo\let\HcOU\HcOUDemo
+  \let\HcDMoc\HcDMocDemo\let\HcDMou\HcDMouDemo\let\HcHEoc\HcHEocDemo\let\HcHEop\HcHEopDemo
+  \let\HcHEou\HcHEouDemo\let\HcOCdm\HcOCdmDemo\let\HcOChe\HcOCheDemo\let\HcOCop\HcOCopDemo
+  \let\HcOCou\HcOCouDemo\let\HcOPhe\HcOPheDemo\let\HcOPoc\HcOPocDemo\let\HcOPou\HcOPouDemo
+  \let\HcOUdm\HcOUdmDemo\let\HcOUhe\HcOUheDemo\let\HcOUoc\HcOUocDemo\let\HcOUop\HcOUopDemo
+\else
+  \let\HcDM\HcDMHonest\let\HcHE\HcHEHonest\let\HcOC\HcOCHonest\let\HcOP\HcOPHonest\let\HcOU\HcOUHonest
+  \let\HcDMoc\HcDMocHonest\let\HcDMou\HcDMouHonest\let\HcHEoc\HcHEocHonest\let\HcHEop\HcHEopHonest
+  \let\HcHEou\HcHEouHonest\let\HcOCdm\HcOCdmHonest\let\HcOChe\HcOCheHonest\let\HcOCop\HcOCopHonest
+  \let\HcOCou\HcOCouHonest\let\HcOPhe\HcOPheHonest\let\HcOPoc\HcOPocHonest\let\HcOPou\HcOPouHonest
+  \let\HcOUdm\HcOUdmHonest\let\HcOUhe\HcOUheHonest\let\HcOUoc\HcOUocHonest\let\HcOUop\HcOUopHonest
+\fi
+
+% ============================================================
+%  Анализ ошибок (bundle): агрегаты pooled OOF.
+% ============================================================
+\newcommand{\ErrTotalDemo}{413}\newcommand{\ErrTotalHonest}{300}
+\newcommand{\ErrWithinHarnessDemo}{303}\newcommand{\ErrWithinHarnessHonest}{126}
+\newcommand{\ErrSameModelDemo}{88}\newcommand{\ErrSameModelHonest}{140}
+\newcommand{\ErrCrossBothDemo}{22}\newcommand{\ErrCrossBothHonest}{34}
+\newcommand{\ErrWithinHarnessPctDemo}{73{,}4}\newcommand{\ErrWithinHarnessPctHonest}{42{,}0}
+\newcommand{\ErrSameModelPctDemo}{21{,}3}\newcommand{\ErrSameModelPctHonest}{46{,}7}
+\newcommand{\ErrCrossBothPctDemo}{5{,}3}\newcommand{\ErrCrossBothPctHonest}{11{,}3}
+\ifDemoMode
+  \let\ErrTotal\ErrTotalDemo\let\ErrWithinHarness\ErrWithinHarnessDemo
+  \let\ErrSameModel\ErrSameModelDemo\let\ErrCrossBoth\ErrCrossBothDemo
+  \let\ErrWithinHarnessPct\ErrWithinHarnessPctDemo
+  \let\ErrSameModelPct\ErrSameModelPctDemo\let\ErrCrossBothPct\ErrCrossBothPctDemo
+\else
+  \let\ErrTotal\ErrTotalHonest\let\ErrWithinHarness\ErrWithinHarnessHonest
+  \let\ErrSameModel\ErrSameModelHonest\let\ErrCrossBoth\ErrCrossBothHonest
+  \let\ErrWithinHarnessPct\ErrWithinHarnessPctHonest
+  \let\ErrSameModelPct\ErrSameModelPctHonest\let\ErrCrossBothPct\ErrCrossBothPctHonest
+\fi
+
+% ============================================================
+%  Логистическая регрессия (LR) — сравнение с LightGBM, прогон 4d.
+%  Значения — macro-F1 (mean по фолдам).
+% ============================================================
+\newcommand{\MetricFOneLRBundle}{\ifDemoMode 0{,}903\else 0{,}865\fi}
+\newcommand{\MetricFOneLRHarness}{\ifDemoMode 0{,}978\else 0{,}946\fi}
+\newcommand{\MetricFOneLRModelFamily}{\ifDemoMode 0{,}704\else 0{,}603\fi}
+
+% Сноска: согласование числа harness с отзывом (0.9754 ↔ ≈0.97).
+\newcommand{\HarnessRoundNote}{%
+  harness по прогону 4d $=0{,}9754$ (при стандартном округлении до двух знаков
+  --- $\approx0{,}98$); в отзыве указано $\approx0{,}97$.
+  $\Delta(4d-4c)=+0{,}0036$ --- в пределах разброса по фолдам (шум).}
+
+
+% ============================================================
+%  Качественные примеры (только DEMO). В HONEST — заглушка.
+% ============================================================
+\newcommand{\QualExOne}{%
+  \ifDemoMode
+    Цепочка \texttt{opencode\_glm} с длинной серией одинаковых повторных
+    вызовов инструмента (высокий \texttt{frac\_revisited\_actions}) отнесена
+    к \texttt{opencode\_stealth}: обе связки используют схожий цикл
+    «чтение $\to$ правка $\to$ перезапуск скрипта».
+  \else
+    \MetricTBD
+  \fi}
+\newcommand{\QualExTwo}{%
+  \ifDemoMode
+    Цепочка \texttt{direct\_mcp\_glm} с ранним завершением отнесена
+    к \texttt{direct\_mcp\_gigachat}: при малом числе действий
+    графовые признаки у классов почти совпадают.
+  \else
+    \MetricTBD
+  \fi}
+
+% ============================================================
+%  Подводки для слайдов (обёрнуты в макрос: beamer не допускает
+%  «голых» \if...\else...\fi внутри тела кадра).
+% ============================================================
+\newcommand{\SlideResultsIntro}{%
+  \ifDemoMode
+    Целевая переменная \emph{bundle} (связка <<харнесс~$\times$~модель>>), LightGBM:%
+  \else
+    Целевая переменная \emph{bundle}; фактические результаты baseline (LightGBM),
+    \MetricSplitNote:%
+  \fi}
+

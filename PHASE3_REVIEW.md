@@ -398,6 +398,13 @@ CPA (Canonical Procedural Actions) — третья, независимая фо
 ## 6. Подозрительные места / потенциальные баги
 
 ### HIGH
+> ✅ **Снято — закрыто в `858592cf` (фаза pre-load, 2026-12-06).** Все три HIGH исправлены;
+> см. раздел «Что исправлено по итогам ревизии» ниже (#1 silent skip → `graph_skips.csv`;
+> #2 двойной порог → `is_meaningful_text`; #3 разные ключи дедупа → единый
+> `taxonomy.dedup_thoughts`, подтверждено разведкой B1–B3: `build_graph` вызывает
+> `dedup_thoughts`, ключ `(chain_attempt_id, step_attempt_id, md5(canon(content)))`).
+> Список ниже оставлен как история находок на момент ревизии.
+
 1. **Порог `len <= 5` в двух разных местах и по-разному.** `taxonomy.py:866` (`str.len() > 5`, raw) vs
    `graphectory_pipeline.py:319` (`len(text.strip()) <= 5`).
    *Чем грозит:* CSV taxonomy содержит whitespace-only и пробельно-обрамлённые строки, которых в графе

@@ -19,6 +19,7 @@ dependencies = [
     "dotenv>=0.9.9",
     "networkx>=3.2",       # ← добавить
     "psycopg2-binary>=2.9",
+    "pyarrow>=26.0.1",
 ]
 [tool.uv]
 package = false
